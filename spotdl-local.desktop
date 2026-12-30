@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SkyDL
+GenericName=Spotify Music Downloader
+Comment=A luminous Spotify downloader — tracks, albums and playlists as 320 kbps MP3
+Exec=/home/furina/spotdl-local/launch.sh
+Icon=/home/furina/spotdl-local/static/favicon.svg
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=spotify;music;mp3;download;spotdl;playlist;
+StartupNotify=true

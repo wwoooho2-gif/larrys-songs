@@ -1,0 +1,17 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Local caches, logs, and downloaded media (never commit these)
+.cache/
+*.log
+*.mp3
+*.zip
+.env
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/

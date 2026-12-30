@@ -1,0 +1,1230 @@
+#!/usr/bin/env python3
+"""SkyDL Local - a self-hosted, Sky-inspired Spotify -> MP3 320kbps downloader.
+
+Reads public metadata from Spotify's embed pages, finds the matching audio on
+YouTube with yt-dlp, converts it to 320 kbps MP3 with ffmpeg, and embeds HD
+cover art + ID3 tags. Everything runs locally on 127.0.0.1.
+
+Standard library only (plus the `yt-dlp` and `ffmpeg` binaries).
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import zipfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+# --------------------------------------------------------------------------- #
+# Configuration
+# --------------------------------------------------------------------------- #
+
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = BASE_DIR / "static"
+
+CACHE_ROOT = Path(
+    os.environ.get("SPOTDL_LOCAL_CACHE", Path.home() / ".cache" / "spotdl-local")
+).expanduser()
+TRACK_CACHE = CACHE_ROOT / "tracks"
+JOBS_DIR = CACHE_ROOT / "jobs"
+TMP_DIR = CACHE_ROOT / "tmp"
+
+HOST = os.environ.get("SPOTDL_LOCAL_HOST", "127.0.0.1")
+PORT = int(os.environ.get("SPOTDL_LOCAL_PORT", "8765"))
+
+YTDLP_BIN = os.environ.get("YTDLP_BIN") or shutil.which("yt-dlp") or ""
+FFMPEG_BIN = os.environ.get("FFMPEG_BIN") or shutil.which("ffmpeg") or ""
+
+UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+MAX_TRACKS_PER_JOB = 100
+JOB_TTL_SECONDS = 48 * 3600
+
+# --------------------------------------------------------------------------- #
+# Small utilities
+# --------------------------------------------------------------------------- #
+
+
+class ApiError(Exception):
+    """An error that should be shown to the user with a given HTTP status."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+def log(*args):
+    print(time.strftime("[%H:%M:%S]"), *args, flush=True)
+
+
+def clean_text(value, max_len: int = 300) -> str:
+    if value is None:
+        return ""
+    text = str(value).replace("\xa0", " ")
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()[:max_len]
+
+
+def safe_filename(name: str, max_len: int = 120) -> str:
+    """Turn arbitrary text into a safe filename (no extension logic here)."""
+    name = unicodedata.normalize("NFC", str(name or ""))
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f]+', " ", name)
+    name = re.sub(r"\s+", " ", name).strip(" .")
+    name = name[:max_len].strip(" .")
+    return name or "untitled"
+
+
+def http_get(url: str, timeout: float = 20, max_bytes: int = 8_000_000, headers=None):
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": UA,
+            "Accept": "*/*",
+            "Accept-Language": "en-US,en;q=0.9",
+            **(headers or {}),
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = resp.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise ValueError("response too large")
+        return resp.geturl(), resp.headers.get("Content-Type", ""), data
+
+
+# --------------------------------------------------------------------------- #
+# Spotify metadata (public embed pages, no account or API key needed)
+# --------------------------------------------------------------------------- #
+
+SPOTIFY_RE = re.compile(
+    r"(?:open\.spotify\.com/(?:intl-[a-z]{2,3}(?:-[a-z]{2,4})?/)?|spotify:)"
+    r"(track|album|playlist|artist)[/:]([A-Za-z0-9]{10,40})",
+    re.I,
+)
+
+
+def valid_cover_url(url) -> bool:
+    if not isinstance(url, str) or not url:
+        return False
+    try:
+        p = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    if p.scheme != "https" or not p.hostname:
+        return False
+    host = p.hostname.lower()
+    return (
+        host == "i.scdn.co"
+        or host.endswith(".scdn.co")
+        or host == "scdn.co"
+        or host.endswith(".spotifycdn.com")
+    )
+
+
+def valid_preview_url(url) -> bool:
+    if not isinstance(url, str) or not url:
+        return False
+    try:
+        p = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    if p.scheme != "https" or not p.hostname:
+        return False
+    host = p.hostname.lower()
+    return host.endswith(".scdn.co") or host == "scdn.co" or host.endswith(".spotifycdn.com")
+
+
+def upgrade_cover_url(url: str) -> str:
+    """Spotify image ids encode their size - request the 640x640 variant."""
+    if not url:
+        return ""
+    return re.sub(r"(ab67616d)[0-9a-f]{8}", r"\g<1>0000b273", url)
+
+
+def pick_cover(sources, fallback: str = "") -> str:
+    best_url, best_w = "", -1
+    for src in sources or []:
+        if not isinstance(src, dict):
+            continue
+        url = src.get("url")
+        if not valid_cover_url(url):
+            continue
+        width = src.get("maxWidth") or src.get("width") or 0
+        try:
+            width = int(width)
+        except (TypeError, ValueError):
+            width = 0
+        if width > best_w:
+            best_url, best_w = url, width
+    return upgrade_cover_url(best_url) if best_url else fallback
+
+
+def entity_cover(entity: dict) -> str:
+    visual = (entity.get("visualIdentity") or {}).get("image") or []
+    cover = pick_cover(visual)
+    if not cover:
+        cover = pick_cover((entity.get("coverArt") or {}).get("sources"))
+    return cover
+
+
+def fetch_embed_entity(kind: str, sid: str) -> dict:
+    url = f"https://open.spotify.com/embed/{kind}/{sid}"
+    try:
+        _, _, body = http_get(url, timeout=20, max_bytes=6_000_000)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            raise ApiError("Spotify could not find that link (404). Is it public?", 404)
+        raise ApiError(f"Spotify returned an error ({exc.code}). Try again in a moment.", 502)
+    except Exception as exc:  # network error / timeout
+        raise ApiError(f"Could not reach Spotify: {exc}", 502)
+
+    html = body.decode("utf-8", "replace")
+    match = re.search(
+        r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>',
+        html,
+        re.S,
+    )
+    if not match:
+        raise ApiError("Could not read metadata from Spotify for that link.", 502)
+    try:
+        payload = json.loads(match.group(1))
+        entity = payload["props"]["pageProps"]["state"]["data"]["entity"]
+    except Exception:
+        raise ApiError("Spotify returned no usable data for that link (it may be private or region-locked).", 404)
+    if not isinstance(entity, dict) or not entity.get("name"):
+        raise ApiError("Spotify returned no usable data for that link.", 404)
+    return entity
+
+
+def resolve_spotify(raw_url: str) -> dict:
+    """Resolve a Spotify URL/URI into a normalized collection of tracks."""
+    text = str(raw_url or "").strip()
+    if not text:
+        raise ApiError("Paste a Spotify link first.")
+    if len(text) > 4000:
+        raise ApiError("That input is too long to be a Spotify link.")
+
+    match = SPOTIFY_RE.search(text)
+    if not match:
+        # Follow short share links (spotify.link/..., spoti.fi/...)
+        short = re.search(
+            r"https?://(?:www\.)?(?:spotify\.link|spoti\.fi)/[A-Za-z0-9_-]+", text
+        )
+        if not short:
+            bare = re.search(
+                r"(?:^|\s)((?:www\.)?(?:spotify\.link|spoti\.fi)/[A-Za-z0-9_-]+)", text
+            )
+            short_url = "https://" + bare.group(1) if bare else ""
+        else:
+            short_url = short.group(0)
+        if short_url:
+            try:
+                final_url, _, _ = http_get(short_url, timeout=20, max_bytes=1_500_000)
+            except Exception as exc:
+                raise ApiError(f"Could not expand that short Spotify link: {exc}", 502)
+            match = SPOTIFY_RE.search(final_url)
+    if not match and re.match(r"^(?:www\.)?open\.spotify\.com/", text):
+        match = SPOTIFY_RE.search("https://" + text)
+
+    if not match:
+        raise ApiError(
+            "That doesn't look like a Spotify track, album, playlist, or artist link. "
+            "Copy the link from Spotify's Share menu and paste it here."
+        )
+
+    kind = match.group(1).lower()
+    sid = match.group(2)
+    entity = fetch_embed_entity(kind, sid)
+    if kind == "track":
+        return normalize_track_page(entity, sid)
+    return normalize_collection(entity, kind, sid)
+
+
+def normalize_track_item(item: dict, index: int, album: str, fallback_cover: str) -> dict | None:
+    uri = str(item.get("uri") or "")
+    uri_match = re.search(r"spotify:track:([A-Za-z0-9]{10,40})", uri)
+    if not uri_match:
+        return None
+    title = clean_text(item.get("title") or item.get("name"), 300) or "Unknown title"
+    artists = clean_text(item.get("subtitle"), 300)
+    if not artists:
+        artists = ", ".join(
+            clean_text(a.get("name"), 100)
+            for a in (item.get("artists") or [])
+            if isinstance(a, dict) and a.get("name")
+        ) or "Unknown artist"
+    try:
+        duration_ms = int(item.get("duration") or 0)
+    except (TypeError, ValueError):
+        duration_ms = 0
+    preview = (item.get("audioPreview") or {}).get("url") or ""
+    if not valid_preview_url(preview):
+        preview = ""
+    return {
+        "id": uri_match.group(1),
+        "title": title,
+        "artists": artists,
+        "album": album,
+        "durationMs": max(0, duration_ms),
+        "preview": preview,
+        "cover": fallback_cover,
+        "trackNumber": index,
+    }
+
+
+def normalize_track_page(entity: dict, sid: str) -> dict:
+    cover = entity_cover(entity)
+    artists = ", ".join(
+        clean_text(a.get("name"), 100)
+        for a in (entity.get("artists") or [])
+        if isinstance(a, dict) and a.get("name")
+    ) or "Unknown artist"
+    title = clean_text(entity.get("name"), 300) or "Unknown title"
+    try:
+        duration_ms = int(entity.get("duration") or 0)
+    except (TypeError, ValueError):
+        duration_ms = 0
+    preview = (entity.get("audioPreview") or {}).get("url") or ""
+    if not valid_preview_url(preview):
+        preview = ""
+    entity_id = entity.get("id") if re.fullmatch(r"[A-Za-z0-9]{10,40}", str(entity.get("id") or "")) else sid
+    track = {
+        "id": entity_id,
+        "title": title,
+        "artists": artists,
+        "album": "",
+        "durationMs": max(0, duration_ms),
+        "preview": preview,
+        "cover": cover,
+        "trackNumber": 1,
+    }
+    return {
+        "type": "track",
+        "id": entity_id,
+        "name": title,
+        "artist": artists,
+        "cover": cover,
+        "trackCount": 1,
+        "durationMs": track["durationMs"],
+        "tracks": [track],
+    }
+
+
+def normalize_collection(entity: dict, kind: str, sid: str) -> dict:
+    name = clean_text(entity.get("name") or entity.get("title"), 300) or "Untitled"
+    artist = clean_text(entity.get("subtitle"), 300)
+    cover = entity_cover(entity)
+    album_name = name if kind == "album" else ""
+    tracks = []
+    for raw in entity.get("trackList") or []:
+        if not isinstance(raw, dict):
+            continue
+        track = normalize_track_item(raw, len(tracks) + 1, album_name, cover)
+        if track:
+            tracks.append(track)
+    if not tracks:
+        raise ApiError("That link didn't contain any playable tracks.", 404)
+    tracks = tracks[:MAX_TRACKS_PER_JOB]
+    return {
+        "type": kind,
+        "id": sid,
+        "name": name,
+        "artist": artist or ("Spotify" if kind == "playlist" else ""),
+        "cover": cover,
+        "trackCount": len(tracks),
+        "durationMs": sum(t["durationMs"] for t in tracks),
+        "tracks": tracks,
+    }
+
+
+def sanitize_track(raw, index: int = 0) -> dict:
+    if not isinstance(raw, dict):
+        raise ApiError("Invalid track data.")
+    tid = str(raw.get("id") or "")
+    if not re.fullmatch(r"[A-Za-z0-9]{6,40}", tid):
+        raise ApiError("Invalid track id.")
+    try:
+        duration_ms = int(raw.get("durationMs") or 0)
+    except (TypeError, ValueError):
+        duration_ms = 0
+    cover = raw.get("cover") if valid_cover_url(raw.get("cover")) else ""
+    preview = raw.get("preview") if valid_preview_url(raw.get("preview")) else ""
+    return {
+        "id": tid,
+        "title": clean_text(raw.get("title"), 300) or "Unknown title",
+        "artists": clean_text(raw.get("artists"), 300) or "Unknown artist",
+        "album": clean_text(raw.get("album"), 200),
+        "durationMs": max(0, min(duration_ms, 24 * 3600 * 1000)),
+        "cover": cover,
+        "preview": preview,
+        "trackNumber": index + 1,
+    }
+
+
+# --------------------------------------------------------------------------- #
+# YouTube search + download + ffmpeg conversion
+# --------------------------------------------------------------------------- #
+
+
+class TrackError(Exception):
+    pass
+
+
+def _find_node() -> tuple[str, list[str]]:
+    """Return (env PATH addition, extra yt-dlp args) for a JS runtime."""
+    node = shutil.which("node")
+    if not node:
+        candidates = [
+            Path.home() / ".local" / "bin" / "node",
+            Path("/usr/local/bin/node"),
+            Path("/usr/bin/node"),
+        ]
+        mise_root = Path.home() / ".local" / "share" / "mise" / "installs" / "node"
+        if mise_root.is_dir():
+            candidates = sorted(mise_root.glob("*/bin/node"), reverse=True) + candidates
+        for candidate in candidates:
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                node = str(candidate)
+                break
+    if node:
+        return str(Path(node).parent), ["--js-runtimes", f"node:{node}"]
+    return "", []
+
+
+_NODE_DIR, JS_RUNTIME_ARGS = _find_node()
+SUBPROC_ENV = os.environ.copy()
+SUBPROC_ENV["PYTHONUNBUFFERED"] = "1"
+if _NODE_DIR:
+    SUBPROC_ENV["PATH"] = _NODE_DIR + os.pathsep + SUBPROC_ENV.get("PATH", "")
+
+NOISE_RE = re.compile(
+    r"\b(official\s*(music\s*)?(video|audio)|music\s*video|lyric(s)?(\s*video)?|"
+    r"visuali[sz]er|audio|m/v|mv|hd|4k|remaster(ed)?|explicit|clean|"
+    r"color\s*coded|sub\s*espa[nñ]ol|letra|full\s*album|live)\b",
+    re.I,
+)
+
+
+def norm_text(value: str) -> str:
+    value = unicodedata.normalize("NFKD", str(value or ""))
+    value = value.encode("ascii", "ignore").decode("ascii").lower()
+    value = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", value)
+    value = NOISE_RE.sub(" ", value)
+    value = re.sub(r"[^a-z0-9]+", " ", value)
+    return " ".join(value.split())
+
+
+def search_youtube(query: str, count: int = 8) -> list[dict]:
+    cmd = [
+        YTDLP_BIN,
+        *JS_RUNTIME_ARGS,
+        "--flat-playlist",
+        "--dump-single-json",
+        "--no-warnings",
+        "--no-color",
+        f"ytsearch{count}:{query}",
+    ]
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=90, env=SUBPROC_ENV
+        )
+    except subprocess.TimeoutExpired:
+        raise TrackError("YouTube search timed out. Please try again.")
+    if not proc.stdout.strip():
+        tail = (proc.stderr or "").strip().splitlines()[-1:] or ["unknown error"]
+        raise TrackError(f"YouTube search failed: {tail[0][:200]}")
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        raise TrackError("YouTube search returned unreadable data.")
+    entries = data.get("entries") or []
+    return [e for e in entries if isinstance(e, dict) and e.get("id")]
+
+
+def score_candidate(candidate: dict, track: dict) -> float:
+    title = norm_text(track.get("title"))
+    artist = norm_text(track.get("artists"))
+    ctitle = norm_text(candidate.get("title"))
+    channel = norm_text(candidate.get("channel"))
+    score = 0.0
+
+    t_words = title.split()
+    c_words = ctitle.split()
+    if t_words:
+        cset = set(c_words)
+        hits = sum(1 for w in t_words if w in cset)
+        score += 42.0 * hits / len(t_words)
+    if title and title in ctitle:
+        score += 14.0
+
+    a_words = {w for w in re.split(r"[ ,&]+", artist) if len(w) > 1}
+    if a_words:
+        hay = set(c_words) | set(channel.split())
+        score += 20.0 * sum(1 for w in a_words if w in hay) / len(a_words)
+
+    dur = candidate.get("duration")
+    want = (track.get("durationMs") or 0) / 1000.0
+    if dur and want:
+        diff = abs(float(dur) - want)
+        if diff <= 2:
+            score += 35.0
+        elif diff <= 5:
+            score += 28.0
+        elif diff <= 12:
+            score += max(0.0, 20.0 - diff)
+        elif diff <= 20:
+            score -= 6.0
+        else:
+            score -= 25.0
+        if float(dur) > want * 1.8 + 30:
+            score -= 20.0  # long live versions / compilations
+
+    if channel.endswith("topic"):
+        score += 22.0
+    elif channel.endswith("vevo"):
+        score += 6.0
+    if "official audio" in ctitle:
+        score += 8.0
+    if channel and channel in artist:
+        score += 5.0
+
+    views = candidate.get("view_count") or 0
+    try:
+        views = int(views)
+    except (TypeError, ValueError):
+        views = 0
+    if views > 5_000_000:
+        score += 6.0
+    elif views > 500_000:
+        score += 4.0
+    elif views > 50_000:
+        score += 2.0
+    return score
+
+
+def rank_candidates(candidates: list[dict], track: dict) -> list[dict]:
+    return sorted(candidates, key=lambda c: score_candidate(c, track), reverse=True)
+
+
+def download_video(video_id: str, outdir: Path, progress_cb=None) -> None:
+    outtmpl = str(outdir / "source.%(ext)s")
+    cmd = [
+        YTDLP_BIN,
+        *JS_RUNTIME_ARGS,
+        "--no-playlist",
+        "--no-warnings",
+        "--no-color",
+        "--newline",
+        "-f",
+        "bestaudio/best",
+        "-o",
+        outtmpl,
+        f"https://www.youtube.com/watch?v={video_id}",
+    ]
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+        env=SUBPROC_ENV,
+    )
+
+    def _kill():
+        if proc.poll() is None:
+            proc.kill()
+
+    watchdog = threading.Timer(300, _kill)
+    watchdog.start()
+    errors = []
+    try:
+        for line in proc.stdout:
+            line = line.rstrip()
+            match = re.search(r"\[download\]\s+(\d+(?:\.\d+)?)%", line)
+            if match and progress_cb:
+                try:
+                    progress_cb(float(match.group(1)))
+                except Exception:
+                    pass
+            elif line.startswith("ERROR:"):
+                errors.append(line)
+        rc = proc.wait()
+    finally:
+        watchdog.cancel()
+    if rc != 0:
+        raise TrackError(
+            "yt-dlp could not download the audio"
+            + (f": {errors[-1][:160]}" if errors else ".")
+        )
+    files = [
+        p for p in outdir.glob("source.*") if not p.name.endswith((".part", ".ytdl"))
+    ]
+    if not files:
+        raise TrackError("yt-dlp finished but produced no audio file.")
+
+
+def download_cover(url: str, dest_stem: Path) -> Path | None:
+    if not valid_cover_url(url):
+        return None
+    try:
+        _, _, data = http_get(url, timeout=15, max_bytes=10_000_000)
+    except Exception:
+        return None
+    if len(data) < 100:
+        return None
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        suffix = ".png"
+    elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        suffix = ".webp"
+    else:
+        suffix = ".jpg"
+    out = dest_stem.with_suffix(suffix)
+    out.write_bytes(data)
+    return out
+
+
+def convert_to_mp3(src: Path, dest: Path, track: dict, cover: Path | None) -> None:
+    title = track.get("title") or "Unknown title"
+    artist = track.get("artists") or "Unknown artist"
+    album = track.get("album") or "Single"
+    track_no = str(track.get("trackNumber") or 1)
+
+    cmd = [FFMPEG_BIN, "-y", "-loglevel", "error", "-i", str(src)]
+    if cover:
+        cmd += ["-i", str(cover)]
+    cmd += ["-map", "0:a:0"]
+    if cover:
+        cmd += ["-map", "1:v:0"]
+    cmd += [
+        "-map_metadata", "-1",
+        "-c:a", "libmp3lame",
+        "-b:a", "320k",
+        "-ar", "44100",
+        "-ac", "2",
+    ]
+    if cover:
+        if cover.suffix.lower() == ".jpg":
+            cmd += ["-c:v", "copy"]
+        else:
+            cmd += ["-c:v", "mjpeg", "-q:v", "2"]
+        cmd += ["-disposition:v:0", "attached_pic"]
+    cmd += [
+        "-id3v2_version", "3",
+        "-metadata", f"title={title}",
+        "-metadata", f"artist={artist}",
+        "-metadata", f"album={album}",
+        "-metadata", f"track={track_no}",
+    ]
+    if cover:
+        cmd += [
+            "-metadata:s:v", "title=Album cover",
+            "-metadata:s:v", "comment=Cover (front)",
+        ]
+    cmd += ["-f", "mp3", str(dest)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180, env=SUBPROC_ENV)
+    except subprocess.TimeoutExpired:
+        raise TrackError("ffmpeg timed out while converting the audio.")
+    if proc.returncode != 0 or not dest.exists() or dest.stat().st_size < 1024:
+        tail = (proc.stderr or "").strip().splitlines()[-1:] or ["unknown ffmpeg error"]
+        raise TrackError(f"ffmpeg failed to convert the audio: {tail[0][:160]}")
+
+
+_track_locks_guard = threading.Lock()
+_track_locks: dict[str, threading.Lock] = {}
+
+
+def _track_lock(track_id: str) -> threading.Lock:
+    with _track_locks_guard:
+        return _track_locks.setdefault(track_id, threading.Lock())
+
+
+def track_filename(track: dict) -> str:
+    return f"{safe_filename(track['artists'] + ' - ' + track['title'], 140)}.mp3"
+
+
+def get_track_mp3(track: dict, on_stage=None) -> Path:
+    """Return the cached MP3 path for a track, downloading it if necessary.
+
+    on_stage(stage, progress, message) is called as work progresses.
+    """
+
+    def stage(name, progress, message):
+        if on_stage:
+            try:
+                on_stage(name, max(0.0, min(1.0, float(progress))), message)
+            except Exception:
+                pass
+
+    tid = track["id"]
+    cache_path = TRACK_CACHE / f"{tid}.mp3"
+    if cache_path.exists() and cache_path.stat().st_size > 20_000:
+        stage("done", 1.0, "Loaded from cache")
+        return cache_path
+
+    with _track_lock(tid):
+        if cache_path.exists() and cache_path.stat().st_size > 20_000:
+            stage("done", 1.0, "Loaded from cache")
+            return cache_path
+
+        work = TMP_DIR / f"track-{tid}-{uuid.uuid4().hex[:8]}"
+        work.mkdir(parents=True, exist_ok=True)
+        try:
+            primary_artist = re.split(r"[,&]", track["artists"])[0].strip() or track["artists"]
+            query = f"{primary_artist} - {track['title']}"
+            stage("searching", 0.04, "Searching YouTube for the best match…")
+            candidates = search_youtube(query, 8)
+            if not candidates:
+                raise TrackError("No matching audio was found on YouTube.")
+            ranked = rank_candidates(candidates, track)
+            for cand in ranked[:2]:
+                try:
+                    stage("downloading", 0.10, "Downloading audio… 0%")
+                    download_video(
+                        cand["id"],
+                        work,
+                        lambda pct: stage(
+                            "downloading",
+                            0.10 + 0.65 * (pct / 100.0),
+                            f"Downloading audio… {int(pct)}%",
+                        ),
+                    )
+                    break
+                except TrackError as exc:
+                    log(f"  candidate {cand.get('id')} failed for {tid}: {exc}")
+                    for leftover in work.glob("source.*"):
+                        try:
+                            leftover.unlink()
+                        except OSError:
+                            pass
+            else:
+                raise TrackError("Could not download audio for that track from YouTube.")
+
+            sources = [
+                p for p in work.glob("source.*") if not p.name.endswith((".part", ".ytdl"))
+            ]
+            if not sources:
+                raise TrackError("No audio file was produced.")
+            src = sources[0]
+
+            stage("converting", 0.80, "Converting to 320 kbps MP3 + tags…")
+            cover = download_cover(track.get("cover") or "", work / "cover")
+            out_mp3 = work / "out.mp3"
+            convert_to_mp3(src, out_mp3, track, cover)
+
+            part = TRACK_CACHE / f".{tid}.{uuid.uuid4().hex[:6]}.part"
+            shutil.copyfile(out_mp3, part)
+            os.replace(part, cache_path)
+            log(f"  downloaded {tid}: {cand.get('title', '')[:70]} [{cand.get('id')}]")
+            stage("done", 1.0, "Ready")
+            return cache_path
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------- #
+# Jobs (single-track downloads and ZIP archives)
+# --------------------------------------------------------------------------- #
+
+
+class Job:
+    def __init__(self, kind: str, title: str, total: int = 1):
+        self.id = uuid.uuid4().hex[:12]
+        self.kind = kind
+        self.title = title
+        self.total = total
+        self.status = "queued"
+        self.stage = "queued"
+        self.message = "Queued…"
+        self.progress = 0.0
+        self.done_count = 0
+        self.completed_keys: list[str] = []
+        self.failed_keys: list[str] = []
+        self.active_keys: list[str] = []
+        self.errors: list[dict] = []
+        self.error: str | None = None
+        self.filename: str | None = None
+        self.file_path: str | None = None
+        self.created_at = time.time()
+        self.lock = threading.Lock()
+
+    def update(self, **fields):
+        with self.lock:
+            for key, value in fields.items():
+                setattr(self, key, value)
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return {
+                "id": self.id,
+                "kind": self.kind,
+                "title": self.title,
+                "status": self.status,
+                "stage": self.stage,
+                "message": self.message,
+                "progress": round(self.progress, 4),
+                "doneCount": self.done_count,
+                "total": self.total,
+                "completedKeys": list(self.completed_keys),
+                "failedKeys": list(self.failed_keys),
+                "activeKeys": list(self.active_keys),
+                "errors": list(self.errors),
+                "error": self.error,
+                "filename": self.filename,
+                "fileReady": self.status == "done",
+                "createdAt": self.created_at,
+            }
+
+
+JOBS: dict[str, Job] = {}
+JOBS_LOCK = threading.Lock()
+EXECUTOR = ThreadPoolExecutor(max_workers=6, thread_name_prefix="spotdl-job")
+
+
+def get_job(job_id: str) -> Job | None:
+    with JOBS_LOCK:
+        return JOBS.get(job_id)
+
+
+def add_job(job: Job) -> None:
+    with JOBS_LOCK:
+        JOBS[job.id] = job
+
+
+def run_track_job(job: Job, track: dict) -> None:
+    try:
+        job.update(status="running", stage="searching", message="Searching YouTube…", progress=0.03)
+
+        def on_stage(stage, progress, message):
+            job.update(stage=stage, progress=progress, message=message)
+
+        path = get_track_mp3(track, on_stage)
+        job.update(
+            status="done",
+            stage="done",
+            progress=1.0,
+            message="Ready",
+            filename=track_filename(track),
+            file_path=str(path),
+            done_count=1,
+            completed_keys=["0"],
+            active_keys=[],
+        )
+    except TrackError as exc:
+        job.update(status="error", error=str(exc), message=str(exc), active_keys=[])
+    except Exception:
+        traceback.print_exc()
+        job.update(
+            status="error",
+            error="Something went wrong while downloading that track.",
+            message="Something went wrong.",
+            active_keys=[],
+        )
+
+
+def run_zip_job(job: Job, name: str, tracks: list[dict]) -> None:
+    try:
+        job_dir = JOBS_DIR / job.id
+        job_dir.mkdir(parents=True, exist_ok=True)
+        total = len(tracks)
+        job.update(status="running", stage="downloading", message="Starting download…", progress=0.0)
+        results: list[Path | None] = [None] * total
+        errors: list[dict] = []
+
+        def work(index: int, track: dict):
+            key = str(index)
+            with job.lock:
+                job.active_keys.append(key)
+            try:
+                path = get_track_mp3(track)
+                return index, path, None
+            except TrackError as exc:
+                return index, None, str(exc)
+            except Exception as exc:  # keep other tracks going
+                traceback.print_exc()
+                return index, None, f"Unexpected error: {exc}"
+            finally:
+                with job.lock:
+                    if key in job.active_keys:
+                        job.active_keys.remove(key)
+
+        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="spotdl-zip") as pool:
+            futures = [pool.submit(work, i, tr) for i, tr in enumerate(tracks)]
+            for fut in as_completed(futures):
+                index, path, err = fut.result()
+                key = str(index)
+                with job.lock:
+                    if err:
+                        job.failed_keys.append(key)
+                        job.errors.append(
+                            {"key": key, "title": tracks[index]["title"], "error": err}
+                        )
+                    else:
+                        results[index] = path
+                        job.completed_keys.append(key)
+                    job.done_count += 1
+                    job.progress = job.done_count / max(1, total)
+                    job.message = "Downloading tracks…"
+
+        succeeded = sum(1 for p in results if p)
+        if succeeded == 0:
+            job.update(
+                status="error",
+                error="All tracks failed to download." if total else "No tracks to download.",
+                message="All tracks failed to download.",
+                active_keys=[],
+            )
+            return
+
+        job.update(stage="packaging", message="Packaging ZIP archive…", progress=0.99)
+        zip_name = safe_filename(name or "spotify-download", 100) + ".zip"
+        zip_path = job_dir / "archive.zip"
+        width = max(2, len(str(total)))
+        seen_names: dict[str, int] = {}
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as zf:
+            for index, path in enumerate(results):
+                if not path:
+                    continue
+                track = tracks[index]
+                base = safe_filename(
+                    f"{index + 1:0{width}d} - {track['artists']} - {track['title']}", 140
+                )
+                arcname = base + ".mp3"
+                count = seen_names.get(arcname, 0) + 1
+                seen_names[arcname] = count
+                if count > 1:
+                    arcname = f"{base} ({count}).mp3"
+                zf.write(path, arcname)
+
+        if len(errors) == 0:
+            message = "ZIP archive ready"
+        else:
+            message = f"ZIP ready — {succeeded} of {total} tracks ({len(errors)} failed)"
+        job.update(
+            status="done",
+            stage="done",
+            progress=1.0,
+            message=message,
+            filename=zip_name,
+            file_path=str(zip_path),
+            active_keys=[],
+        )
+    except Exception:
+        traceback.print_exc()
+        job.update(
+            status="error",
+            error="Something went wrong while building the ZIP archive.",
+            message="Something went wrong.",
+            active_keys=[],
+        )
+
+
+def cleanup_old_jobs() -> None:
+    now = time.time()
+    if JOBS_DIR.is_dir():
+        for entry in JOBS_DIR.iterdir():
+            try:
+                if entry.is_dir() and now - entry.stat().st_mtime > JOB_TTL_SECONDS:
+                    shutil.rmtree(entry, ignore_errors=True)
+            except OSError:
+                pass
+    if TMP_DIR.is_dir():
+        for entry in TMP_DIR.iterdir():
+            try:
+                if entry.is_dir() and now - entry.stat().st_mtime > 6 * 3600:
+                    shutil.rmtree(entry, ignore_errors=True)
+            except OSError:
+                pass
+    with JOBS_LOCK:
+        for job_id, job in list(JOBS.items()):
+            if now - job.created_at > JOB_TTL_SECONDS:
+                JOBS.pop(job_id, None)
+
+
+# --------------------------------------------------------------------------- #
+# HTTP server
+# --------------------------------------------------------------------------- #
+
+
+def sniff_image_mime(data: bytes) -> str:
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    return "application/octet-stream"
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "SkyDL-Local/1.0"
+    protocol_version = "HTTP/1.1"
+
+    # ---------- low level helpers ---------- #
+
+    def log_message(self, fmt, *args):  # keep the terminal calm
+        if "/api/" in (self.path or "") and "jobs" not in (self.path or ""):
+            log(f"{self.command} {self.path.split('?')[0]} -> {args[1] if len(args) > 1 else ''}")
+
+    def _send(self, status: int, body: bytes, content_type: str, headers: dict | None = None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        extra = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        extra.update(headers or {})
+        for key, value in extra.items():
+            self.send_header(key, value)
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _json(self, status: int, obj: dict):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self._send(status, body, "application/json; charset=utf-8")
+
+    def _serve_file(self, path: Path, content_type: str, download_name: str | None = None):
+        if not path.is_file():
+            raise ApiError("File is no longer available.", 404)
+        size = path.stat().st_size
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if download_name:
+            ascii_name = safe_filename(download_name, 180)
+            quoted = urllib.parse.quote(download_name, safe="")
+            self.send_header(
+                "Content-Disposition",
+                f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quoted}",
+            )
+        self.end_headers()
+        try:
+            with open(path, "rb") as fh:
+                shutil.copyfileobj(fh, self.wfile, length=64 * 1024)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _serve_static(self, rel: str):
+        rel = urllib.parse.unquote(rel)
+        if not rel:
+            rel = "index.html"
+        root = STATIC_DIR.resolve()
+        target = (root / rel).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            raise ApiError("Not found", 404)
+        if not target.is_file():
+            raise ApiError("Not found", 404)
+        mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        if mime.startswith("text/") or mime in ("application/javascript", "application/json", "image/svg+xml"):
+            mime += "; charset=utf-8" if not mime.startswith("image/") else ""
+        self._send(
+            200,
+            target.read_bytes(),
+            mime,
+            {"Cache-Control": "no-cache"},
+        )
+
+    def _read_json(self) -> dict:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            return {}
+        if length > 3_000_000:
+            raise ApiError("Request is too large.", 413)
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ApiError("Invalid JSON body.", 400)
+        if not isinstance(data, dict):
+            raise ApiError("Invalid request body.", 400)
+        return data
+
+    # ---------- GET ---------- #
+
+    def do_GET(self):
+        try:
+            parsed = urllib.parse.urlsplit(self.path)
+            path = parsed.path
+            query = urllib.parse.parse_qs(parsed.query)
+            if path in ("/", "/index.html"):
+                self._serve_static("index.html")
+            elif path.startswith("/static/"):
+                self._serve_static(path[len("/static/"):])
+            elif path == "/favicon.ico":
+                self._serve_static("favicon.svg")
+            elif path == "/api/health":
+                self._json(200, {"ok": True, "ytdlp": bool(YTDLP_BIN), "ffmpeg": bool(FFMPEG_BIN)})
+            elif path == "/api/cover":
+                self._handle_cover(query)
+            elif path.startswith("/api/jobs/"):
+                self._handle_job_get(path)
+            else:
+                raise ApiError("Not found", 404)
+        except ApiError as exc:
+            self._json(exc.status, {"error": exc.message})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            traceback.print_exc()
+            self._json(500, {"error": "Internal server error."})
+
+    def _handle_cover(self, query: dict):
+        url = (query.get("url") or [""])[0]
+        if not valid_cover_url(url):
+            raise ApiError("Invalid cover URL.", 400)
+        name = clean_text((query.get("name") or ["cover"])[0], 120) or "cover"
+        name = safe_filename(name)
+        if not name.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+            name += ".jpg"
+        try:
+            _, _, data = http_get(url, timeout=15, max_bytes=10_000_000)
+        except Exception:
+            raise ApiError("Could not fetch the cover art.", 502)
+        mime = sniff_image_mime(data)
+        if mime == "application/octet-stream":
+            raise ApiError("Cover art was not a valid image.", 502)
+        ascii_name = safe_filename(name, 180)
+        quoted = urllib.parse.quote(name, safe="")
+        self._send(
+            200,
+            data,
+            mime,
+            {
+                "Cache-Control": "public, max-age=3600",
+                "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quoted}",
+            },
+        )
+
+    def _handle_job_get(self, path: str):
+        parts = [p for p in path.split("/") if p]
+        # ["api", "jobs", id] or ["api", "jobs", id, "file"]
+        if len(parts) < 3:
+            raise ApiError("Not found", 404)
+        job = get_job(parts[2])
+        if not job:
+            raise ApiError("Job not found (it may have expired).", 404)
+        if len(parts) == 3:
+            self._json(200, job.snapshot())
+            return
+        if len(parts) == 4 and parts[3] == "file":
+            if job.status != "done" or not job.file_path:
+                raise ApiError("File is not ready yet.", 409)
+            file_path = Path(job.file_path)
+            ctype = "application/zip" if job.kind == "zip" else "audio/mpeg"
+            self._serve_file(file_path, ctype, job.filename or file_path.name)
+            return
+        raise ApiError("Not found", 404)
+
+    # ---------- POST ---------- #
+
+    def do_POST(self):
+        try:
+            parsed = urllib.parse.urlsplit(self.path)
+            path = parsed.path
+            data = self._read_json()
+            if path == "/api/resolve":
+                entity = resolve_spotify(data.get("url", ""))
+                self._json(200, entity)
+            elif path == "/api/download":
+                track = sanitize_track(data.get("track"), 0)
+                job = Job("track", title=f"{track['artists']} - {track['title']}", total=1)
+                add_job(job)
+                EXECUTOR.submit(run_track_job, job, track)
+                self._json(202, {"jobId": job.id})
+            elif path == "/api/zip":
+                raw_tracks = data.get("tracks")
+                if not isinstance(raw_tracks, list) or not raw_tracks:
+                    raise ApiError("No tracks were provided.")
+                if len(raw_tracks) > MAX_TRACKS_PER_JOB:
+                    raise ApiError(f"Too many tracks (max {MAX_TRACKS_PER_JOB}).")
+                tracks = [sanitize_track(t, i) for i, t in enumerate(raw_tracks)]
+                name = clean_text(data.get("name"), 120) or "spotify-download"
+                job = Job("zip", title=name, total=len(tracks))
+                add_job(job)
+                EXECUTOR.submit(run_zip_job, job, name, tracks)
+                self._json(202, {"jobId": job.id})
+            else:
+                raise ApiError("Not found", 404)
+        except ApiError as exc:
+            self._json(exc.status, {"error": exc.message})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            traceback.print_exc()
+            self._json(500, {"error": "Internal server error."})
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def main() -> int:
+    missing = []
+    if not YTDLP_BIN:
+        missing.append("yt-dlp")
+    if not FFMPEG_BIN:
+        missing.append("ffmpeg")
+    if missing:
+        print(f"Missing required program(s): {', '.join(missing)}", file=sys.stderr)
+        print("Install them first (e.g. sudo pacman -S yt-dlp ffmpeg).", file=sys.stderr)
+        return 1
+    if not (STATIC_DIR / "index.html").is_file():
+        print(f"Static files not found in {STATIC_DIR}", file=sys.stderr)
+        return 1
+
+    for directory in (TRACK_CACHE, JOBS_DIR, TMP_DIR):
+        directory.mkdir(parents=True, exist_ok=True)
+    cleanup_old_jobs()
+
+    try:
+        httpd = Server((HOST, PORT), Handler)
+    except OSError as exc:
+        print(f"Could not listen on {HOST}:{PORT}: {exc}", file=sys.stderr)
+        print("Is SkyDL already running? Try opening http://127.0.0.1:%d" % PORT, file=sys.stderr)
+        print("Or pick another port: SPOTDL_LOCAL_PORT=8766 ./run.sh", file=sys.stderr)
+        return 1
+    print()
+    print("  SkyDL is running")
+    print(f"  -> http://{HOST}:{PORT}")
+    print(f"  cache: {CACHE_ROOT}")
+    print("  Press Ctrl+C to stop.")
+    print(flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping SkyDL…")
+    finally:
+        httpd.server_close()
+        EXECUTOR.shutdown(wait=False, cancel_futures=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

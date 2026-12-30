@@ -123,6 +123,14 @@
   const resultSection = $("#result-section");
   const resultSkeleton = $("#result-skeleton");
 
+  const themeToggle = $("#theme-toggle");
+  const themeMeta = $("#theme-color-meta");
+  const themeMedia =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-color-scheme: dark)")
+      : null;
+  const THEME_KEY = "crimsondl-theme";
+
   const toastEl = $("#toast");
   const toastIcon = $("#toast-icon");
   const toastMessage = $("#toast-message");
@@ -157,6 +165,68 @@
     resolveSeq: 0,
     pageBusy: false,
   };
+
+  // ------------------------------------------------------------------ //
+  // Light / dark theme
+  // ------------------------------------------------------------------ //
+
+  function savedTheme() {
+    try {
+      const value = localStorage.getItem(THEME_KEY);
+      return value === "dark" || value === "light" ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function effectiveTheme() {
+    const attr = document.documentElement.getAttribute("data-theme");
+    if (attr === "dark" || attr === "light") return attr;
+    return themeMedia && themeMedia.matches ? "dark" : "light";
+  }
+
+  function syncThemeUi(theme) {
+    if (!themeToggle) return;
+    const dark = theme === "dark";
+    const label = dark ? "Switch to light mode" : "Switch to dark mode";
+    themeToggle.setAttribute("aria-pressed", String(dark));
+    themeToggle.setAttribute("aria-label", label);
+    themeToggle.setAttribute("title", label);
+    if (themeMeta) themeMeta.setAttribute("content", dark ? "#120b10" : "#fff7f9");
+  }
+
+  function applyTheme(theme, persist = false) {
+    const next = theme === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", next);
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_KEY, next);
+      } catch {
+        /* private mode / storage disabled — theme still applies for this page */
+      }
+    }
+    syncThemeUi(next);
+  }
+
+  function initTheme() {
+    if (!themeToggle) return;
+    syncThemeUi(effectiveTheme());
+    themeToggle.addEventListener("click", () => {
+      applyTheme(effectiveTheme() === "dark" ? "light" : "dark", true);
+    });
+    if (themeMedia) {
+      const onSystemChange = (event) => {
+        if (!savedTheme()) applyTheme(event.matches ? "dark" : "light");
+      };
+      if (themeMedia.addEventListener) themeMedia.addEventListener("change", onSystemChange);
+      else if (themeMedia.addListener) themeMedia.addListener(onSystemChange);
+    }
+    window.addEventListener("storage", (event) => {
+      if (event.key !== THEME_KEY) return;
+      const saved = savedTheme();
+      applyTheme(saved || (themeMedia && themeMedia.matches ? "dark" : "light"));
+    });
+  }
 
   // ------------------------------------------------------------------ //
   // Toast
@@ -1276,6 +1346,7 @@
   }
 
   // Initial state
+  initTheme();
   syncClearButton();
   setPlayerButton(false);
   initSparkles();

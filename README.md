@@ -63,6 +63,10 @@ systemctl --user enable --now spotdl-local.service
   and a white sparkle) used in the navbar, footer and favicon.
 - **Crimson accents** — charcoal headlines with rose-to-crimson gradient highlights, crisp
   white cards, subtle borders and pink shadows.
+- **Dark mode button** — the moon/sun button in the navbar switches between the bright
+  white-rose theme and a deep plum-ink theme with glowing rose accents. It follows your
+  system preference first, remembers your choice in `localStorage`, updates the mobile
+  browser theme colour, and has no flash-of-wrong-theme on reload.
 - **Motion with purpose**:
   - skeleton shimmer card while a link or playlist page is resolving;
   - row-by-row stagger animation when a result or page loads;
@@ -103,6 +107,8 @@ systemctl --user enable --now spotdl-local.service
   the first time you press play and cached on disk.
 - **Track filtering**, per-row progress (searching → downloading → converting → done),
   cached tracks so repeats and ZIPs are instant.
+- **Light & dark themes** with a one-click navbar toggle, saved preference and system-theme
+  detection.
 - **Local-only HTTP server** bound to `127.0.0.1`, cover proxy restricted to Spotify CDN
   hosts, path-traversal-safe static serving.
 
@@ -140,7 +146,7 @@ spotdl-local/
 ├── launch.sh            # start-if-needed + open browser (used by the app launcher entry)
 ├── static/
 │   ├── index.html       # page markup (hero, search, features, FAQ, pager skeleton, player)
-│   ├── style.css        # clean white/crimson/rose theme, animations, responsive layout
+│   ├── style.css        # light + dark crimson/rose themes, animations, responsive layout
 │   ├── app.js           # UI logic: resolve, pagination, downloads, ZIP, filter, previews
 │   └── favicon.svg      # original glasses + sparkle mark
 ├── spotdl-local.desktop # desktop entry (installed copy in ~/.local/share/applications/)

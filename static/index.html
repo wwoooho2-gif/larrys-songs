@@ -3,10 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#fff7f9">
+  <meta name="theme-color" id="theme-color-meta" content="#fff7f9">
   <title>CrimsonDL — Spotify Downloader · 320 kbps MP3 with HD Covers</title>
   <meta name="description" content="A crisp, crimson-bright self-hosted Spotify to MP3 downloader. Save tracks, albums and playlists as 320 kbps MP3 or one ZIP, page through long playlists 100 songs at a time, with HD cover art and ID3 tags.">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <script>
+    // Apply the saved (or system) colour theme before first paint to avoid a flash.
+    (function () {
+      try {
+        var saved = localStorage.getItem("crimsondl-theme");
+        if (saved === "dark" || saved === "light") {
+          document.documentElement.setAttribute("data-theme", saved);
+        } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -48,6 +61,15 @@
         <a class="nav-link" href="#features">Features</a>
         <a class="nav-link" href="#faq">FAQ</a>
         <span class="nav-pill" title="Runs on this computer only"><span class="nav-dot"></span> self-hosted</span>
+        <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false" title="Switch to dark mode">
+          <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.5 14.2A8.6 8.6 0 0 1 9.8 3.5a8.6 8.6 0 1 0 10.7 10.7Z"/>
+          </svg>
+          <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4.2"/>
+            <path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/>
+          </svg>
+        </button>
       </nav>
     </div>
   </header>

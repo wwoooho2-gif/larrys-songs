@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SkyDL Local - a self-hosted, Sky-inspired Spotify -> MP3 320kbps downloader.
+"""CrimsonDL Local - a self-hosted, crimson-themed Spotify -> MP3 320kbps downloader.
 
 Reads public metadata from Spotify's embed pages, finds the matching audio on
 YouTube with yt-dlp, converts it to 320 kbps MP3 with ffmpeg, and embeds HD
@@ -56,7 +56,13 @@ UA = (
 )
 
 MAX_TRACKS_PER_JOB = 100
+PAGE_SIZE = 100
 JOB_TTL_SECONDS = 48 * 3600
+TRACK_META_TTL = 30 * 24 * 3600
+PLAYLIST_STATE_TTL = 15 * 60
+
+META_DIR = CACHE_ROOT / "meta"
+TRACK_META_DIR = META_DIR / "tracks"
 
 # --------------------------------------------------------------------------- #
 # Small utilities
@@ -185,10 +191,32 @@ def entity_cover(entity: dict) -> str:
     return cover
 
 
-def fetch_embed_entity(kind: str, sid: str) -> dict:
+def _extract_embed_session(payload: dict) -> dict:
+    """Pull the anonymous web-player session out of an embed page payload."""
+    try:
+        state = payload["props"]["pageProps"]["state"]
+    except Exception:
+        return {}
+    settings = state.get("settings") or {}
+    sess = settings.get("session") or {}
+    token = sess.get("accessToken") if isinstance(sess.get("accessToken"), str) else ""
+    client_id = settings.get("clientId") or ""
+    if not client_id:
+        try:
+            client_id = payload["props"]["pageProps"]["config"]["clientId"]
+        except Exception:
+            client_id = ""
+    try:
+        expires_at = float(sess.get("accessTokenExpirationTimestampMs") or 0) / 1000.0
+    except (TypeError, ValueError):
+        expires_at = 0.0
+    return {"token": token, "clientId": str(client_id), "expiresAt": expires_at}
+
+
+def fetch_embed_page(kind: str, sid: str) -> tuple[dict, dict]:
     url = f"https://open.spotify.com/embed/{kind}/{sid}"
     try:
-        _, _, body = http_get(url, timeout=20, max_bytes=6_000_000)
+        _, _, body = http_get(url, timeout=20, max_bytes=8_000_000)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             raise ApiError("Spotify could not find that link (404). Is it public?", 404)
@@ -211,6 +239,11 @@ def fetch_embed_entity(kind: str, sid: str) -> dict:
         raise ApiError("Spotify returned no usable data for that link (it may be private or region-locked).", 404)
     if not isinstance(entity, dict) or not entity.get("name"):
         raise ApiError("Spotify returned no usable data for that link.", 404)
+    return entity, _extract_embed_session(payload)
+
+
+def fetch_embed_entity(kind: str, sid: str) -> dict:
+    entity, _ = fetch_embed_page(kind, sid)
     return entity
 
 
@@ -252,6 +285,8 @@ def resolve_spotify(raw_url: str) -> dict:
 
     kind = match.group(1).lower()
     sid = match.group(2)
+    if kind == "playlist":
+        return resolve_playlist_page(sid, 1)
     entity = fetch_embed_entity(kind, sid)
     if kind == "track":
         return normalize_track_page(entity, sid)
@@ -285,6 +320,7 @@ def normalize_track_item(item: dict, index: int, album: str, fallback_cover: str
         "album": album,
         "durationMs": max(0, duration_ms),
         "preview": preview,
+        "previewKnown": True,
         "cover": fallback_cover,
         "trackNumber": index,
     }
@@ -313,6 +349,7 @@ def normalize_track_page(entity: dict, sid: str) -> dict:
         "album": "",
         "durationMs": max(0, duration_ms),
         "preview": preview,
+        "previewKnown": True,
         "cover": cover,
         "trackNumber": 1,
     }
@@ -323,6 +360,13 @@ def normalize_track_page(entity: dict, sid: str) -> dict:
         "artist": artists,
         "cover": cover,
         "trackCount": 1,
+        "totalTracks": 1,
+        "page": 1,
+        "pageSize": PAGE_SIZE,
+        "totalPages": 1,
+        "hasPrev": False,
+        "hasNext": False,
+        "partial": False,
         "durationMs": track["durationMs"],
         "tracks": [track],
     }
@@ -342,6 +386,7 @@ def normalize_collection(entity: dict, kind: str, sid: str) -> dict:
             tracks.append(track)
     if not tracks:
         raise ApiError("That link didn't contain any playable tracks.", 404)
+    found = len(tracks)
     tracks = tracks[:MAX_TRACKS_PER_JOB]
     return {
         "type": kind,
@@ -350,9 +395,365 @@ def normalize_collection(entity: dict, kind: str, sid: str) -> dict:
         "artist": artist or ("Spotify" if kind == "playlist" else ""),
         "cover": cover,
         "trackCount": len(tracks),
+        "totalTracks": len(tracks),
+        "page": 1,
+        "pageSize": PAGE_SIZE,
+        "totalPages": 1,
+        "hasPrev": False,
+        "hasNext": False,
+        "partial": found > len(tracks),
         "durationMs": sum(t["durationMs"] for t in tracks),
         "tracks": tracks,
     }
+
+
+# --------------------------------------------------------------------------- #
+# Full playlist pagination (Spotify's embed stops at 100 tracks)
+# --------------------------------------------------------------------------- #
+
+_B62_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_PLAYLIST_LOCK = threading.RLock()
+_PLAYLIST_STATE: dict[str, dict] = {}
+_META_LOCK = threading.RLock()
+
+
+class _TokenExpired(Exception):
+    pass
+
+
+def spotify_id_to_gid(sid: str) -> str:
+    """Convert a 22-char base62 Spotify id into its 32-char hex GID."""
+    if not re.fullmatch(r"[A-Za-z0-9]{22}", sid or ""):
+        raise ValueError("not a 22-character Spotify id")
+    value = 0
+    for ch in sid:
+        value = value * 62 + _B62_ALPHABET.index(ch)
+    return format(value, "032x")
+
+
+def _track_meta_path(tid: str) -> Path:
+    return TRACK_META_DIR / f"{tid}.json"
+
+
+def read_track_meta(tid: str) -> dict | None:
+    if not re.fullmatch(r"[A-Za-z0-9]{10,40}", tid or ""):
+        return None
+    try:
+        data = json.loads(_track_meta_path(tid).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if isinstance(data, dict) and data.get("id") == tid:
+        return data
+    return None
+
+
+def _merge_write_track_meta(tid: str, updates: dict) -> dict:
+    with _META_LOCK:
+        cur = read_track_meta(tid) or {"id": tid}
+        cur.update(updates)
+        cur["id"] = tid
+        cur["ts"] = time.time()
+        try:
+            TRACK_META_DIR.mkdir(parents=True, exist_ok=True)
+            tmp = TRACK_META_DIR / f"{tid}.{uuid.uuid4().hex[:8]}.tmp"
+            tmp.write_text(json.dumps(cur, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, _track_meta_path(tid))
+        except OSError as exc:
+            log(f"could not cache track metadata for {tid}: {exc}")
+        return cur
+
+
+def _best_meta_cover(data: dict, fallback: str) -> str:
+    album = data.get("album") or {}
+    group = album.get("cover_group") or album.get("coverGroup") or {}
+    best, best_w = "", -1
+    for img in group.get("image") or []:
+        if not isinstance(img, dict):
+            continue
+        fid = img.get("file_id") or img.get("fileId") or ""
+        if not fid:
+            continue
+        url = f"https://i.scdn.co/image/{fid}"
+        if not valid_cover_url(url):
+            continue
+        try:
+            width = int(img.get("width") or 0)
+        except (TypeError, ValueError):
+            width = 0
+        if width > best_w:
+            best, best_w = url, width
+    return best or fallback
+
+
+def _track_from_cached_meta(meta: dict, fallback_cover: str, number: int = 0) -> dict:
+    preview_checked = bool(meta.get("previewChecked"))
+    preview = meta.get("preview") or ""
+    return {
+        "id": meta["id"],
+        "title": clean_text(meta.get("title"), 300) or "Unknown title",
+        "artists": clean_text(meta.get("artists"), 300) or "Unknown artist",
+        "album": clean_text(meta.get("album"), 200),
+        "durationMs": max(0, int(meta.get("durationMs") or 0)),
+        "preview": preview if valid_preview_url(preview) else "",
+        "previewKnown": preview_checked,
+        "cover": meta.get("cover") if valid_cover_url(meta.get("cover")) else fallback_cover,
+        "trackNumber": number,
+    }
+
+
+def _spclient_headers(session: dict) -> dict:
+    return {
+        "Authorization": "Bearer " + str(session.get("token") or ""),
+        "client-id": str(session.get("clientId") or ""),
+        "app-platform": "WebPlayer",
+        "Accept": "application/json",
+    }
+
+
+def fetch_playlist_track_ids(sid: str, session: dict) -> list[str]:
+    """Ask Spotify's internal playlist service for every track id in order."""
+    if not session or not session.get("token"):
+        raise _TokenExpired()
+    url = f"https://spclient.wg.spotify.com/playlist/v2/playlist/{sid}?format=json"
+    _, _, body = http_get(
+        url, timeout=20, max_bytes=12_000_000, headers=_spclient_headers(session)
+    )
+    data = json.loads(body)
+    items = (data.get("contents") or {}).get("items") or []
+    ids: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        m = re.fullmatch(
+            r"spotify:track:([A-Za-z0-9]{10,40})", str(item.get("uri") or "")
+        )
+        if m:
+            ids.append(m.group(1))
+    if not ids:
+        raise ValueError("playlist service returned no tracks")
+    return ids
+
+
+def fetch_spclient_track_meta(tid: str, session: dict, fallback_cover: str) -> dict:
+    cached = read_track_meta(tid)
+    if (
+        cached
+        and cached.get("title")
+        and time.time() - float(cached.get("ts") or 0) < TRACK_META_TTL
+    ):
+        return _track_from_cached_meta(cached, fallback_cover)
+    if not session or not session.get("token"):
+        raise _TokenExpired()
+    gid = spotify_id_to_gid(tid)
+    url = f"https://spclient.wg.spotify.com/metadata/4/track/{gid}?market=from_token"
+    try:
+        _, _, body = http_get(
+            url, timeout=15, max_bytes=1_500_000, headers=_spclient_headers(session)
+        )
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise _TokenExpired()
+        raise
+    data = json.loads(body)
+    artists = ", ".join(
+        clean_text(a.get("name"), 100)
+        for a in (data.get("artist") or [])
+        if isinstance(a, dict) and a.get("name")
+    ) or "Unknown artist"
+    try:
+        duration_ms = max(0, int(data.get("duration") or 0))
+    except (TypeError, ValueError):
+        duration_ms = 0
+    meta = {
+        "title": clean_text(data.get("name"), 300) or "Unknown title",
+        "artists": artists,
+        "album": clean_text((data.get("album") or {}).get("name"), 200),
+        "durationMs": duration_ms,
+        "cover": _best_meta_cover(data, fallback_cover),
+    }
+    merged = _merge_write_track_meta(tid, meta)
+    return _track_from_cached_meta(merged, fallback_cover)
+
+
+def fetch_track_preview(tid: str) -> str:
+    """Look up a 30s preview URL from the public track embed (cached on disk)."""
+    cached = read_track_meta(tid)
+    if cached and cached.get("previewChecked"):
+        preview = cached.get("preview") or ""
+        return preview if valid_preview_url(preview) else ""
+    try:
+        _, _, body = http_get(
+            f"https://open.spotify.com/embed/track/{tid}", timeout=15, max_bytes=2_500_000
+        )
+    except Exception as exc:
+        raise ApiError("Could not reach Spotify to load that preview. Try again.", 502)
+    html = body.decode("utf-8", "replace")
+    match = re.search(
+        r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.S
+    )
+    preview = ""
+    if match:
+        try:
+            payload = json.loads(match.group(1))
+            entity = payload["props"]["pageProps"]["state"]["data"]["entity"]
+            candidate = (entity.get("audioPreview") or {}).get("url") or ""
+            if valid_preview_url(candidate):
+                preview = candidate
+        except Exception:
+            preview = ""
+    _merge_write_track_meta(tid, {"preview": preview, "previewChecked": True})
+    return preview
+
+
+def load_playlist_state(sid: str, refresh: bool = False) -> dict:
+    now = time.time()
+    with _PLAYLIST_LOCK:
+        cached = _PLAYLIST_STATE.get(sid)
+        if not refresh and cached and now - cached["ts"] < PLAYLIST_STATE_TTL:
+            return cached
+
+    entity, session = fetch_embed_page("playlist", sid)
+    name = clean_text(entity.get("name") or entity.get("title"), 300) or "Untitled"
+    artist = clean_text(entity.get("subtitle"), 300) or "Spotify"
+    cover = entity_cover(entity)
+
+    embed_map: dict[str, dict] = {}
+    embed_order: list[str] = []
+    for raw in entity.get("trackList") or []:
+        if not isinstance(raw, dict):
+            continue
+        item = normalize_track_item(raw, len(embed_order) + 1, "", cover)
+        if item:
+            embed_map[item["id"]] = item
+            embed_order.append(item["id"])
+
+    ids: list[str] | None = None
+    partial = False
+    try:
+        ids = fetch_playlist_track_ids(sid, session)
+    except Exception as exc:
+        log(f"playlist {sid}: full track list unavailable ({exc}); using embed tracks")
+    if not ids:
+        ids = list(embed_order)
+        partial = len(embed_order) >= PAGE_SIZE
+    if not ids:
+        raise ApiError("That link didn't contain any playable tracks.", 404)
+
+    state = {
+        "ts": now,
+        "id": sid,
+        "name": name,
+        "artist": artist,
+        "cover": cover,
+        "embed_map": embed_map,
+        "ids": ids,
+        "session": session,
+        "partial": partial,
+    }
+    with _PLAYLIST_LOCK:
+        _PLAYLIST_STATE[sid] = state
+    return state
+
+
+def _refresh_playlist_session(state: dict) -> dict:
+    _, session = fetch_embed_page("playlist", state["id"])
+    with _PLAYLIST_LOCK:
+        state["session"] = session
+    return session
+
+
+def build_playlist_page(state: dict, page: int) -> dict:
+    ids = state["ids"]
+    total = len(ids)
+    if total == 0:
+        raise ApiError("That link didn't contain any playable tracks.", 404)
+    total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    if page < 1 or page > total_pages:
+        raise ApiError(
+            f"Page {page} doesn't exist — this playlist has {total_pages} "
+            f"page{'s' if total_pages != 1 else ''}.",
+            404,
+        )
+    start = (page - 1) * PAGE_SIZE
+    end = min(total, start + PAGE_SIZE)
+    page_ids = ids[start:end]
+    tracks: list[dict | None] = [None] * len(page_ids)
+    need: list[int] = []
+    for j, tid in enumerate(page_ids):
+        embedded = state["embed_map"].get(tid)
+        if embedded:
+            track = dict(embedded)
+            track["trackNumber"] = start + j + 1
+            track["previewKnown"] = True
+            tracks[j] = track
+        else:
+            need.append(j)
+
+    def collect(indices: list[int], session: dict):
+        results: dict[int, dict] = {}
+        expired: list[int] = []
+        if not indices:
+            return results, expired
+        workers = min(10, len(indices))
+        with ThreadPoolExecutor(
+            max_workers=workers, thread_name_prefix="playlist-meta"
+        ) as pool:
+            futures = {
+                pool.submit(
+                    fetch_spclient_track_meta, page_ids[j], session, state["cover"]
+                ): j
+                for j in indices
+            }
+            for fut in as_completed(futures):
+                j = futures[fut]
+                try:
+                    results[j] = fut.result()
+                except _TokenExpired:
+                    expired.append(j)
+                except Exception as exc:
+                    log(f"track metadata failed for {page_ids[j]}: {exc}")
+        return results, expired
+
+    if need:
+        results, expired = collect(need, state["session"])
+        if expired:
+            try:
+                session = _refresh_playlist_session(state)
+                retried, _ = collect(expired, session)
+                results.update(retried)
+            except Exception as exc:
+                log(f"playlist {state['id']}: session refresh failed: {exc}")
+        for j, track in results.items():
+            track = dict(track)
+            track["trackNumber"] = start + j + 1
+            tracks[j] = track
+
+    final_tracks = [t for t in tracks if t]
+    if not final_tracks:
+        raise ApiError("Could not load that playlist page. Try again in a moment.", 502)
+
+    return {
+        "type": "playlist",
+        "id": state["id"],
+        "name": state["name"],
+        "artist": state["artist"] or "Spotify",
+        "cover": state["cover"],
+        "trackCount": total,
+        "totalTracks": total,
+        "page": page,
+        "pageSize": PAGE_SIZE,
+        "totalPages": total_pages,
+        "hasPrev": page > 1,
+        "hasNext": page < total_pages,
+        "partial": bool(state.get("partial")),
+        "durationMs": sum(t.get("durationMs") or 0 for t in final_tracks),
+        "tracks": final_tracks,
+    }
+
+
+def resolve_playlist_page(sid: str, page: int = 1) -> dict:
+    state = load_playlist_state(sid)
+    return build_playlist_page(state, page)
 
 
 def sanitize_track(raw, index: int = 0) -> dict:
@@ -953,6 +1354,14 @@ def cleanup_old_jobs() -> None:
                     shutil.rmtree(entry, ignore_errors=True)
             except OSError:
                 pass
+    if TRACK_META_DIR.is_dir():
+        cutoff = now - 60 * 24 * 3600
+        for entry in TRACK_META_DIR.iterdir():
+            try:
+                if entry.is_file() and entry.suffix == ".json" and entry.stat().st_mtime < cutoff:
+                    entry.unlink()
+            except OSError:
+                pass
     with JOBS_LOCK:
         for job_id, job in list(JOBS.items()):
             if now - job.created_at > JOB_TTL_SECONDS:
@@ -975,7 +1384,7 @@ def sniff_image_mime(data: bytes) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "SkyDL-Local/1.0"
+    server_version = "CrimsonDL-Local/1.0"
     protocol_version = "HTTP/1.1"
 
     # ---------- low level helpers ---------- #
@@ -1076,7 +1485,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._serve_static("index.html")
             elif path.startswith("/static/"):
                 self._serve_static(path[len("/static/"):])
-            elif path == "/favicon.ico":
+            elif path in ("/favicon.ico", "/favicon.svg"):
                 self._serve_static("favicon.svg")
             elif path == "/api/health":
                 self._json(200, {"ok": True, "ytdlp": bool(YTDLP_BIN), "ffmpeg": bool(FFMPEG_BIN)})
@@ -1151,6 +1560,25 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/resolve":
                 entity = resolve_spotify(data.get("url", ""))
                 self._json(200, entity)
+            elif path == "/api/playlist-page":
+                sid = str(data.get("id") or "").strip()
+                if not re.fullmatch(r"[A-Za-z0-9]{10,40}", sid):
+                    raise ApiError("Invalid playlist id.")
+                raw_page = data.get("page", 1)
+                if isinstance(raw_page, bool) or raw_page is None:
+                    raise ApiError("Invalid page number.")
+                try:
+                    page = int(raw_page)
+                except (TypeError, ValueError):
+                    raise ApiError("Invalid page number.")
+                if page < 1 or page > 500:
+                    raise ApiError("Invalid page number.")
+                self._json(200, resolve_playlist_page(sid, page))
+            elif path == "/api/preview":
+                tid = str(data.get("id") or "").strip()
+                if not re.fullmatch(r"[A-Za-z0-9]{10,40}", tid):
+                    raise ApiError("Invalid track id.")
+                self._json(200, {"preview": fetch_track_preview(tid)})
             elif path == "/api/download":
                 track = sanitize_track(data.get("track"), 0)
                 job = Job("track", title=f"{track['artists']} - {track['title']}", total=1)
@@ -1199,7 +1627,7 @@ def main() -> int:
         print(f"Static files not found in {STATIC_DIR}", file=sys.stderr)
         return 1
 
-    for directory in (TRACK_CACHE, JOBS_DIR, TMP_DIR):
+    for directory in (TRACK_CACHE, JOBS_DIR, TMP_DIR, TRACK_META_DIR):
         directory.mkdir(parents=True, exist_ok=True)
     cleanup_old_jobs()
 
@@ -1207,11 +1635,11 @@ def main() -> int:
         httpd = Server((HOST, PORT), Handler)
     except OSError as exc:
         print(f"Could not listen on {HOST}:{PORT}: {exc}", file=sys.stderr)
-        print("Is SkyDL already running? Try opening http://127.0.0.1:%d" % PORT, file=sys.stderr)
+        print("Is CrimsonDL already running? Try opening http://127.0.0.1:%d" % PORT, file=sys.stderr)
         print("Or pick another port: SPOTDL_LOCAL_PORT=8766 ./run.sh", file=sys.stderr)
         return 1
     print()
-    print("  SkyDL is running")
+    print("  CrimsonDL is running")
     print(f"  -> http://{HOST}:{PORT}")
     print(f"  cache: {CACHE_ROOT}")
     print("  Press Ctrl+C to stop.")
@@ -1219,7 +1647,7 @@ def main() -> int:
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopping SkyDL…")
+        print("\nStopping CrimsonDL…")
     finally:
         httpd.server_close()
         EXECUTOR.shutdown(wait=False, cancel_futures=True)

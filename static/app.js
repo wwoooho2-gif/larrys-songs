@@ -1,4 +1,4 @@
-/* SpotDL Local — frontend logic (vanilla JS, no dependencies) */
+/* CrimsonDL — frontend logic (vanilla JS, no dependencies) */
 (() => {
   "use strict";
 
@@ -81,17 +81,23 @@
     '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.6 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.6a2 2 0 0 0-3.4 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" cy="17" r="0.5" fill="currentColor"/></svg>';
   const svgInfo =
     '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.6" r="0.5" fill="currentColor"/></svg>';
+  const svgChevronLeft =
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>';
+  const svgChevronRight =
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
+  const svgSpinner =
+    '<svg class="spin-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/></svg>';
 
   const PLACEHOLDER_COVER =
     "data:image/svg+xml;charset=utf-8," +
     encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">' +
         '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#163222"/><stop offset="1" stop-color="#0c1015"/>' +
+        '<stop offset="0" stop-color="#ff8aa0"/><stop offset="1" stop-color="#d81e4b"/>' +
         "</linearGradient></defs>" +
         '<rect width="300" height="300" fill="url(#g)"/>' +
-        '<path d="M122 205V98l78-17v96" fill="none" stroke="#1ed760" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '<circle cx="106" cy="207" r="20" fill="#1ed760"/><circle cx="184" cy="180" r="20" fill="#1ed760"/>' +
+        '<path d="M122 205V98l78-17v96" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<circle cx="106" cy="207" r="20" fill="#ffffff"/><circle cx="184" cy="180" r="20" fill="#ffffff"/>' +
         "</svg>"
     );
 
@@ -149,6 +155,7 @@
     preview: { key: null, btn: null, track: null, row: null, labelEl: null },
     toastTimer: null,
     resolveSeq: 0,
+    pageBusy: false,
   };
 
   // ------------------------------------------------------------------ //
@@ -263,6 +270,7 @@
       input.focus();
       return;
     }
+    state.pageBusy = false;
     const seq = ++state.resolveSeq;
     setResolving(true);
     const skTimer = setTimeout(() => {
@@ -398,6 +406,35 @@
     if (!audio.getAttribute("src")) return;
     toast("Preview unavailable for that track.", "error");
     stopPreview(true);
+  }
+
+  async function requestPreview(track, btn, rowKey) {
+    if (track._previewLoading) return;
+    track._previewLoading = true;
+    btn.disabled = true;
+    btn.innerHTML = svgSpinner;
+    try {
+      const data = await api("/api/preview", { id: track.id });
+      const preview = (data && data.preview) || "";
+      track.previewKnown = true;
+      track._previewLoading = false;
+      btn.innerHTML = svgPlay;
+      if (!preview) {
+        btn.disabled = true;
+        btn.title = "No preview available";
+        toast("No preview is available for that track.", "info");
+        return;
+      }
+      track.preview = preview;
+      btn.disabled = false;
+      btn.title = "Play 30s preview";
+      togglePreview(track, btn, rowKey);
+    } catch (err) {
+      track._previewLoading = false;
+      btn.disabled = false;
+      btn.innerHTML = svgPlay;
+      toast((err && err.message) || "Could not load that preview.", "error");
+    }
   }
 
   function togglePreview(track, btn, rowKey, labelEl = null) {
@@ -726,8 +763,12 @@
     }
     showActionProgressFor(els, "Starting ZIP download…", `0 / ${entity.tracks.length}`, 0, true);
 
+    const zipName =
+      (entity.totalPages || 1) > 1
+        ? `${entity.name} - Page ${entity.page || 1}`
+        : entity.name;
     try {
-      const { jobId } = await api("/api/zip", { name: entity.name, tracks: entity.tracks });
+      const { jobId } = await api("/api/zip", { name: zipName, tracks: entity.tracks });
       const job = await pollJob(jobId, (j) => {
         if (isCurrent()) updateZipUI(j, entity, els);
       });
@@ -764,7 +805,10 @@
         els.zipBtn.style.setProperty("--btn-fill", "0");
         els.zipIcon.classList.remove("hidden");
         els.zipSpinner.classList.add("hidden");
-        els.zipLabel.textContent = "Download All (ZIP)";
+        els.zipLabel.textContent =
+          (entity.totalPages || 1) > 1
+            ? `Download Page ${entity.page || 1} (ZIP)`
+            : "Download All (ZIP)";
       }
     }
   }
@@ -802,9 +846,11 @@
       rec.row.classList.toggle("filtered-out", !show);
       if (show) visible++;
     }
+    const paginated = state.entity && (state.entity.totalPages || 1) > 1;
+    const suffix = paginated ? " on this page" : "";
     fe.countLabel.textContent = q
-      ? `${visible} of ${state.rows.length} tracks`
-      : `${state.rows.length} tracks`;
+      ? `${visible} of ${state.rows.length} tracks${suffix}`
+      : `${state.rows.length} tracks${suffix}`;
     fe.emptyEl.classList.toggle("hidden", visible > 0 || state.rows.length === 0);
   }
 
@@ -818,12 +864,14 @@
     });
     thumb.addEventListener("error", handleImgError);
 
+    const hasPreview = Boolean(track.preview);
+    const lazyPreview = !hasPreview && track.previewKnown === false;
     const playBtn = el("button", {
       class: "icon-btn js-play",
       type: "button",
-      title: track.preview ? "Play 30s preview" : "No preview available",
+      title: hasPreview || lazyPreview ? "Play 30s preview" : "No preview available",
       "aria-label": `Play preview of ${track.title}`,
-      disabled: !track.preview,
+      disabled: !hasPreview && !lazyPreview,
       html: svgPlay,
     });
 
@@ -840,8 +888,9 @@
     const progressFill = el("div", { class: "track-progress-fill" });
     const progressEl = el("div", { class: "track-progress" }, [progressFill]);
 
+    const displayNumber = track.trackNumber || index + 1;
     const idxEl = el("div", { class: "track-index" }, [
-      el("span", { class: "idx-num", text: String(index + 1) }),
+      el("span", { class: "idx-num", text: String(displayNumber) }),
       el("span", { class: "eq-bars", "aria-hidden": "true" }, [el("i"), el("i"), el("i")]),
     ]);
 
@@ -880,11 +929,106 @@
       thumb,
       busy: false,
     };
-    playBtn.addEventListener("click", () => togglePreview(track, playBtn, key));
+    playBtn.addEventListener("click", () => {
+      if (!track.preview && track.previewKnown === false) requestPreview(track, playBtn, key);
+      else togglePreview(track, playBtn, key);
+    });
     dlBtn.addEventListener("click", () => downloadTrack(rec));
     state.rows.push(rec);
     state.rowByKey.set(key, rec);
     return row;
+  }
+
+  function buildPager(entity) {
+    const totalPages = entity.totalPages || 1;
+    if (totalPages <= 1) return null;
+    const page = entity.page || 1;
+    const tracks = Array.isArray(entity.tracks) ? entity.tracks : [];
+    const pageSize = entity.pageSize || 100;
+    const total = entity.totalTracks || entity.trackCount || tracks.length;
+    const start = tracks.length ? (page - 1) * pageSize + 1 : 0;
+    const end = tracks.length ? start + tracks.length - 1 : 0;
+
+    const prevBtn = el(
+      "button",
+      {
+        class: "pager-btn",
+        type: "button",
+        disabled: page <= 1,
+        "aria-label": "Previous page of tracks",
+      },
+      [el("span", { class: "btn-ico", html: svgChevronLeft }), el("span", { text: "Previous" })]
+    );
+    prevBtn.addEventListener("click", () => changePage(page - 1));
+
+    const nextBtn = el(
+      "button",
+      {
+        class: "pager-btn pager-btn-next",
+        type: "button",
+        disabled: page >= totalPages,
+        "aria-label": "Next page of tracks",
+      },
+      [el("span", { text: "Next" }), el("span", { class: "btn-ico", html: svgChevronRight })]
+    );
+    nextBtn.addEventListener("click", () => changePage(page + 1));
+
+    const dots = [];
+    if (totalPages <= 7) {
+      for (let p = 1; p <= totalPages; p++) {
+        const dot = el("button", {
+          class: `pager-dot${p === page ? " is-current" : ""}`,
+          type: "button",
+          "aria-label": `Go to page ${p}`,
+          "aria-current": p === page ? "page" : null,
+          text: String(p),
+        });
+        dot.addEventListener("click", () => changePage(p));
+        dots.push(dot);
+      }
+    }
+
+    const info = el("div", { class: "pager-info" }, [
+      el("div", { class: "pager-main", text: `Page ${page} of ${totalPages}` }),
+      el("div", { class: "pager-sub", text: `Tracks ${start}–${end} of ${total}` }),
+    ]);
+    const center = el("div", { class: "pager-center" }, [
+      info,
+      dots.length ? el("div", { class: "pager-dots" }, dots) : null,
+    ]);
+    return el("nav", { class: "pager", "aria-label": "Playlist pages" }, [prevBtn, center, nextBtn]);
+  }
+
+  async function changePage(targetPage) {
+    const entity = state.entity;
+    if (!entity || state.pageBusy) return;
+    const totalPages = entity.totalPages || 1;
+    if (targetPage < 1 || targetPage > totalPages || targetPage === (entity.page || 1)) return;
+    if (state.zip.busy || state.single.busy || state.rows.some((r) => r.busy)) {
+      toast("Wait for the current download to finish before switching pages.", "info");
+      return;
+    }
+    state.pageBusy = true;
+    const seq = ++state.resolveSeq;
+    stopPreview(true);
+    showSkeleton(true);
+    try {
+      const data = await api("/api/playlist-page", { id: entity.id, page: targetPage });
+      if (seq !== state.resolveSeq) return;
+      showSkeleton(false, false);
+      renderResult(data);
+      const start = data.tracks.length ? (data.page - 1) * (data.pageSize || 100) + 1 : 0;
+      const end = data.tracks.length ? start + data.tracks.length - 1 : 0;
+      toast(`Page ${data.page} of ${data.totalPages} loaded — tracks ${start}–${end}`, "success");
+      resultSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      if (seq === state.resolveSeq) {
+        showSkeleton(false);
+        toast((err && err.message) || "Could not load that playlist page.", "error");
+      }
+    } finally {
+      if (seq === state.resolveSeq) state.pageBusy = false;
+    }
   }
 
   function renderResult(entity) {
@@ -898,6 +1042,10 @@
     state.single.busy = false;
 
     const tracks = Array.isArray(entity.tracks) ? entity.tracks : [];
+    const page = entity.page || 1;
+    const totalPages = entity.totalPages || 1;
+    const totalTracks = Number.isFinite(entity.totalTracks) ? entity.totalTracks : tracks.length;
+    const paginated = totalPages > 1;
     const isCollection = !(entity.type === "track" && tracks.length === 1);
     const typeLabel =
       { track: "Track", album: "Album", playlist: "Playlist", artist: "Artist" }[entity.type] ||
@@ -922,10 +1070,14 @@
         bits.push(formatTime(tracks[0].durationMs / 1000));
       }
     } else {
-      bits.push(`${tracks.length} track${tracks.length === 1 ? "" : "s"}`);
-      const totalMs =
-        entity.durationMs || tracks.reduce((sum, t) => sum + (t.durationMs || 0), 0);
-      if (totalMs > 0) bits.push(formatLongDuration(totalMs));
+      bits.push(`${totalTracks} track${totalTracks === 1 ? "" : "s"}`);
+      if (paginated) {
+        bits.push(`Page ${page} of ${totalPages}`);
+      } else {
+        const totalMs =
+          entity.durationMs || tracks.reduce((sum, t) => sum + (t.durationMs || 0), 0);
+        if (totalMs > 0) bits.push(formatLongDuration(totalMs));
+      }
     }
     const metaLine = el("div", { class: "result-type-line" });
     bits.forEach((bit, i) => {
@@ -940,7 +1092,9 @@
     if (isCollection) {
       const zipIcon = el("span", { class: "btn-ico", html: svgDownload });
       const zipSpinner = el("span", { class: "spinner hidden" });
-      const zipLabel = el("span", { text: "Download All (ZIP)" });
+      const zipLabel = el("span", {
+        text: paginated ? `Download Page ${page} (ZIP)` : "Download All (ZIP)",
+      });
       const zipBtn = el(
         "button",
         { class: "btn-primary btn-action btn-zip", type: "button" },
@@ -1009,12 +1163,20 @@
     });
     state.actionEls = els;
 
+    const partialNote = entity.partial
+      ? el("div", {
+          class: "result-note",
+          text: "Only the first 100 tracks could be loaded right now — try again in a moment for the rest.",
+        })
+      : null;
+
     const meta = el("div", { class: "result-meta" }, [
       metaLine,
       el("h2", { class: "result-title", text: entity.name }),
       entity.artist ? el("div", { class: "result-artist", text: entity.artist }) : null,
       el("div", { class: "result-actions" }, actionButtons),
       progressEl,
+      partialNote,
     ]);
 
     const card = el("div", { class: "result-card" }, [
@@ -1028,7 +1190,10 @@
         placeholder: "Filter tracks by title or artist…",
         "aria-label": "Filter tracks",
       });
-      const countLabel = el("span", { class: "track-filter-count", text: `${tracks.length} tracks` });
+      const countLabel = el("span", {
+        class: "track-filter-count",
+        text: `${tracks.length} tracks${paginated ? " on this page" : ""}`,
+      });
       const toolbar = el("div", { class: "track-toolbar" }, [
         el("div", { class: "filter-wrapper" }, [
           el("span", { class: "filter-ico", html: svgSearch }),
@@ -1044,37 +1209,40 @@
       });
       state.filterEls = { countLabel, emptyEl };
       filterInput.addEventListener("input", () => applyFilter(filterInput.value));
-      card.append(toolbar, list, emptyEl);
+      const topPager = buildPager(entity);
+      const bottomPager = buildPager(entity);
+      const parts = [toolbar, topPager, list, emptyEl, bottomPager].filter(Boolean);
+      card.append(...parts);
     }
 
+    resultSkeleton.classList.add("hidden");
     resultSection.replaceChildren(card);
     resultSection.classList.remove("hidden");
   }
 
   // ------------------------------------------------------------------ //
-  // Sky motes + scroll reveal
+  // Background sparkles + scroll reveal
   // ------------------------------------------------------------------ //
 
-  function initMotes() {
-    const wrap = $("#sky-motes");
+  function initSparkles() {
+    const wrap = $("#bg-sparkles");
     if (!wrap) return;
-    for (let i = 0; i < 22; i++) {
-      const mote = document.createElement("span");
-      mote.className = "mote";
-      const size = 3 + ((i * 7) % 6);
-      const left = (i * 37 + 11) % 100;
-      const duration = 14 + ((i * 11) % 14);
-      const delay = -((i * 5) % 22);
-      const drift = ((i % 5) - 2) * 28;
-      const opacity = 0.35 + (i % 4) * 0.15;
-      mote.style.left = `${left}%`;
-      mote.style.width = `${size}px`;
-      mote.style.height = `${size}px`;
-      mote.style.setProperty("--mote-dur", `${duration}s`);
-      mote.style.setProperty("--mote-delay", `${delay}s`);
-      mote.style.setProperty("--mote-drift", `${drift}px`);
-      mote.style.setProperty("--mote-op", String(opacity));
-      wrap.appendChild(mote);
+    for (let i = 0; i < 11; i++) {
+      const spark = document.createElement("span");
+      spark.className = i % 3 === 0 ? "spark spark-strong" : "spark";
+      const size = 9 + ((i * 5) % 15);
+      const left = (i * 41 + 5) % 94;
+      const top = (i * 29 + 7) % 92;
+      const duration = 4.5 + ((i * 3) % 5);
+      const delay = -((i * 7) % 9);
+      spark.style.left = `${left}%`;
+      spark.style.top = `${top}%`;
+      spark.style.width = `${size}px`;
+      spark.style.height = `${size}px`;
+      spark.style.setProperty("--spark-dur", `${duration}s`);
+      spark.style.setProperty("--spark-delay", `${delay}s`);
+      spark.style.setProperty("--spark-drift", `${((i % 3) - 1) * 16}px`);
+      wrap.appendChild(spark);
     }
   }
 
@@ -1110,7 +1278,7 @@
   // Initial state
   syncClearButton();
   setPlayerButton(false);
-  initMotes();
+  initSparkles();
   initReveal();
 
   // Returning to the page with an old audio element should never auto-play

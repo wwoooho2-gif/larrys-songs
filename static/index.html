@@ -3,126 +3,45 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#a9cdf2">
-  <title>SkyDL — Spotify Downloader · 320 kbps MP3 with HD Covers</title>
-  <meta name="description" content="A luminous, self-hosted Spotify to MP3 downloader. Save tracks, albums and playlists as 320 kbps MP3 or one ZIP, with HD cover art and ID3 tags.">
+  <meta name="theme-color" content="#fff7f9">
+  <title>CrimsonDL — Spotify Downloader · 320 kbps MP3 with HD Covers</title>
+  <meta name="description" content="A crisp, crimson-bright self-hosted Spotify to MP3 downloader. Save tracks, albums and playlists as 320 kbps MP3 or one ZIP, page through long playlists 100 songs at a time, with HD cover art and ID3 tags.">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <!-- ================= SKY BACKDROP ================= -->
-  <div class="bg-sky" aria-hidden="true">
-    <div class="sky-sun"></div>
-    <div class="sky-clouds clouds-back">
-      <div class="cloud-track">
-        <svg viewBox="0 0 1600 220" preserveAspectRatio="none">
-          <g fill="currentColor">
-            <rect x="0" y="158" width="1600" height="62"/>
-            <ellipse cx="130" cy="152" rx="150" ry="56"/>
-            <ellipse cx="330" cy="122" rx="160" ry="84"/>
-            <ellipse cx="555" cy="150" rx="190" ry="62"/>
-            <ellipse cx="815" cy="112" rx="190" ry="90"/>
-            <ellipse cx="1075" cy="148" rx="205" ry="68"/>
-            <ellipse cx="1320" cy="120" rx="170" ry="84"/>
-            <ellipse cx="1515" cy="150" rx="140" ry="58"/>
-          </g>
-        </svg>
-        <svg viewBox="0 0 1600 220" preserveAspectRatio="none">
-          <g fill="currentColor">
-            <rect x="0" y="158" width="1600" height="62"/>
-            <ellipse cx="130" cy="152" rx="150" ry="56"/>
-            <ellipse cx="330" cy="122" rx="160" ry="84"/>
-            <ellipse cx="555" cy="150" rx="190" ry="62"/>
-            <ellipse cx="815" cy="112" rx="190" ry="90"/>
-            <ellipse cx="1075" cy="148" rx="205" ry="68"/>
-            <ellipse cx="1320" cy="120" rx="170" ry="84"/>
-            <ellipse cx="1515" cy="150" rx="140" ry="58"/>
-          </g>
-        </svg>
-      </div>
-    </div>
-    <div class="sky-clouds clouds-mid">
-      <div class="cloud-track">
-        <svg viewBox="0 0 1600 220" preserveAspectRatio="none">
-          <g fill="currentColor">
-            <rect x="0" y="170" width="1600" height="50"/>
-            <ellipse cx="120" cy="168" rx="135" ry="46"/>
-            <ellipse cx="380" cy="142" rx="175" ry="68"/>
-            <ellipse cx="650" cy="170" rx="190" ry="48"/>
-            <ellipse cx="920" cy="138" rx="180" ry="72"/>
-            <ellipse cx="1190" cy="170" rx="200" ry="46"/>
-            <ellipse cx="1450" cy="146" rx="150" ry="64"/>
-          </g>
-        </svg>
-        <svg viewBox="0 0 1600 220" preserveAspectRatio="none">
-          <g fill="currentColor">
-            <rect x="0" y="170" width="1600" height="50"/>
-            <ellipse cx="120" cy="168" rx="135" ry="46"/>
-            <ellipse cx="380" cy="142" rx="175" ry="68"/>
-            <ellipse cx="650" cy="170" rx="190" ry="48"/>
-            <ellipse cx="920" cy="138" rx="180" ry="72"/>
-            <ellipse cx="1190" cy="170" rx="200" ry="46"/>
-            <ellipse cx="1450" cy="146" rx="150" ry="64"/>
-          </g>
-        </svg>
-      </div>
-    </div>
-    <div class="sky-clouds clouds-front">
-      <div class="cloud-track">
-        <svg viewBox="0 0 1600 220" preserveAspectRatio="none">
-          <g fill="currentColor">
-            <rect x="0" y="150" width="1600" height="70"/>
-            <ellipse cx="160" cy="156" rx="170" ry="64"/>
-            <ellipse cx="430" cy="132" rx="175" ry="82"/>
-            <ellipse cx="720" cy="160" rx="220" ry="62"/>
-            <ellipse cx="1010" cy="132" rx="190" ry="84"/>
-            <ellipse cx="1290" cy="158" rx="200" ry="64"/>
-            <ellipse cx="1520" cy="142" rx="130" ry="70"/>
-          </g>
-        </svg>
-        <svg viewBox="0 0 1600 220" preserveAspectRatio="none">
-          <g fill="currentColor">
-            <rect x="0" y="150" width="1600" height="70"/>
-            <ellipse cx="160" cy="156" rx="170" ry="64"/>
-            <ellipse cx="430" cy="132" rx="175" ry="82"/>
-            <ellipse cx="720" cy="160" rx="220" ry="62"/>
-            <ellipse cx="1010" cy="132" rx="190" ry="84"/>
-            <ellipse cx="1290" cy="158" rx="200" ry="64"/>
-            <ellipse cx="1520" cy="142" rx="130" ry="70"/>
-          </g>
-        </svg>
-      </div>
-    </div>
-    <div class="sky-stars"></div>
-    <div class="sky-motes" id="sky-motes"></div>
+  <!-- ================= BACKDROP ================= -->
+  <div class="bg-stage" aria-hidden="true">
+    <div class="bg-glow bg-glow-a"></div>
+    <div class="bg-glow bg-glow-b"></div>
+    <div class="bg-grid"></div>
+    <div class="bg-sparkles" id="bg-sparkles"></div>
   </div>
 
   <!-- ================= NAVBAR ================= -->
   <header class="navbar">
     <div class="nav-container">
-      <a href="/" class="brand" aria-label="SkyDL home">
+      <a href="/" class="brand" aria-label="CrimsonDL home">
         <span class="logo-mark">
           <svg width="38" height="38" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <defs>
-              <linearGradient id="skyLogoA" x1="4" y1="2" x2="32" y2="34" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#ffdc8f"/>
-                <stop offset="0.52" stop-color="#ffa96b"/>
-                <stop offset="1" stop-color="#8f9df0"/>
+              <linearGradient id="cdlLogoA" x1="4" y1="2" x2="32" y2="34" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#ff6b84"/>
+                <stop offset="0.55" stop-color="#ec2d57"/>
+                <stop offset="1" stop-color="#c0123f"/>
               </linearGradient>
-              <radialGradient id="skyLogoB" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(18 14.6) rotate(90) scale(7)">
-                <stop stop-color="#fffef8"/>
-                <stop offset="1" stop-color="#ffe6b0"/>
-              </radialGradient>
             </defs>
-            <rect width="36" height="36" rx="11" fill="url(#skyLogoA)"/>
-            <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="10.25" stroke="#fff" stroke-opacity="0.55" stroke-width="1.5"/>
-            <circle cx="18" cy="14.6" r="6.2" fill="url(#skyLogoB)"/>
-            <path d="M6.2 22.4c4.6-1 8-2.9 10.6-5.7" stroke="#fff" stroke-width="2.1" stroke-linecap="round" opacity="0.92"/>
-            <path d="M29.8 22.4c-4.6-1-8-2.9-10.6-5.7" stroke="#fff" stroke-width="2.1" stroke-linecap="round" opacity="0.92"/>
-            <path d="M12.6 28.6c1.8-.3 3.7-.4 5.4-.4 2.2 0 4 .2 5.4.6" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity="0.78"/>
+            <rect width="36" height="36" rx="11" fill="url(#cdlLogoA)"/>
+            <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="10.25" stroke="#fff" stroke-opacity="0.35" stroke-width="1.5"/>
+            <circle cx="11.4" cy="20.8" r="6" fill="#fff" fill-opacity="0.14" stroke="#fff" stroke-width="2.1"/>
+            <circle cx="24.6" cy="20.8" r="6" fill="#fff" fill-opacity="0.14" stroke="#fff" stroke-width="2.1"/>
+            <path d="M17.4 19.9c.2-1.2 1-1.2 1.2 0" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/>
+            <path d="M5.5 19.2 2.9 17.5M30.5 19.2l2.6-1.7" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity="0.9"/>
+            <path d="M26.8 5.6c.5 2.7 1.6 3.8 4.3 4.3-2.7.5-3.8 1.6-4.3 4.3-.5-2.7-1.6-3.8-4.3-4.3 2.7-.5 3.8-1.6 4.3-4.3Z" fill="#fff"/>
+            <circle cx="8.6" cy="10.4" r="1.15" fill="#fff" opacity="0.85"/>
           </svg>
         </span>
-        <span class="brand-name">Sky<span class="accent-dl">DL</span><span class="tld-tag">local</span></span>
+        <span class="brand-name">Crimson<span class="accent-dl">DL</span><span class="tld-tag">local</span></span>
       </a>
       <nav class="nav-right" aria-label="Primary">
         <a class="nav-link" href="#how">How it works</a>
@@ -136,11 +55,21 @@
   <main>
     <!-- ================= HERO / SEARCH ================= -->
     <section class="hero container" id="top">
+      <svg class="hero-spark hero-spark-a" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 0c.9 7.4 4.6 11.1 12 12-7.4.9-11.1 4.6-12 12-.9-7.4-4.6-11.1-12-12C7.4 11.1 11.1 7.4 12 0Z" fill="currentColor"/>
+      </svg>
+      <svg class="hero-spark hero-spark-b" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 0c.9 7.4 4.6 11.1 12 12-7.4.9-11.1 4.6-12 12-.9-7.4-4.6-11.1-12-12C7.4 11.1 11.1 7.4 12 0Z" fill="currentColor"/>
+      </svg>
+      <svg class="hero-spark hero-spark-c" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 0c.9 7.4 4.6 11.1 12 12-7.4.9-11.1 4.6-12 12-.9-7.4-4.6-11.1-12-12C7.4 11.1 11.1 7.4 12 0Z" fill="currentColor"/>
+      </svg>
+
       <div class="hero-eyebrow"><span class="dot"></span> Local &amp; private · 320 kbps · HD cover art</div>
-      <h1 class="hero-title">A little light for your<br><span class="gradient-text">Spotify library</span></h1>
+      <h1 class="hero-title">Download it<br><span class="gradient-text">in a flash.</span><svg class="spark-inline" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0c.9 7.4 4.6 11.1 12 12-7.4.9-11.1 4.6-12 12-.9-7.4-4.6-11.1-12-12C7.4 11.1 11.1 7.4 12 0Z" fill="currentColor"/></svg></h1>
       <p class="hero-subtitle">
-        Paste any Spotify track, album, playlist, or artist link. SkyDL gathers the best matching audio
-        and weaves it into a crisp 320 kbps MP3 with embedded cover art and ID3 tags — right on your machine.
+        Paste any Spotify track, album, playlist, or artist link. CrimsonDL turns it into crisp
+        320 kbps MP3s with embedded HD cover art and ID3 tags — right on your machine.
       </p>
 
       <div class="search-card">
@@ -170,9 +99,10 @@
         <div class="samples-row">
           <span class="samples-label">Try a link:</span>
           <div class="samples-chips">
-            <button type="button" class="sample-chip" data-url="https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT">✦ Track</button>
-            <button type="button" class="sample-chip" data-url="https://open.spotify.com/album/1DFixLWuPkv3KT3TnV35m3">☁ Album</button>
+            <button type="button" class="sample-chip" data-url="https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT">✧ Track</button>
+            <button type="button" class="sample-chip" data-url="https://open.spotify.com/album/1DFixLWuPkv3KT3TnV35m3">◈ Album</button>
             <button type="button" class="sample-chip" data-url="https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M">♪ Playlist</button>
+            <button type="button" class="sample-chip" data-url="https://open.spotify.com/playlist/37i9dQZF1DWSqmBTGDYngZ">✦ Long playlist (200)</button>
           </div>
         </div>
       </div>
@@ -188,7 +118,7 @@
     <!-- ================= RESULT ================= -->
     <section id="result-section" class="result-section container hidden" aria-live="polite"></section>
 
-    <!-- ================= RESULT SKELETON (while resolving) ================= -->
+    <!-- ================= RESULT SKELETON (while resolving / paging) ================= -->
     <section id="result-skeleton" class="result-section container hidden" aria-hidden="true">
       <div class="result-card skeleton-card">
         <div class="result-head">
@@ -218,7 +148,7 @@
 
     <!-- ================= FEATURES ================= -->
     <section class="features-section container" id="features">
-      <h2 class="section-title">Why <span class="gradient-text">SkyDL</span>?</h2>
+      <h2 class="section-title">Why <span class="gradient-text">CrimsonDL</span>?</h2>
       <div class="features-grid">
         <article class="feature-card">
           <div class="feature-icon-wrapper">
@@ -227,7 +157,7 @@
             </svg>
           </div>
           <h3>Studio 320 kbps MP3</h3>
-          <p>yt-dlp gathers the best available audio and ffmpeg weaves a clean 320 kbps MP3 — no muddy bitrates.</p>
+          <p>yt-dlp finds the best available audio and ffmpeg encodes a clean 320 kbps MP3 — no muddy bitrates.</p>
         </article>
         <article class="feature-card">
           <div class="feature-icon-wrapper">
@@ -245,7 +175,7 @@
             </svg>
           </div>
           <h3>Tracks, Albums &amp; Playlists</h3>
-          <p>Resolve any public track, album, playlist, or artist page, filter the track list, and pick exactly what you want.</p>
+          <p>Resolve any public link, page through long playlists 100 songs at a time, filter the list, and pick exactly what you want.</p>
         </article>
         <article class="feature-card">
           <div class="feature-icon-wrapper">
@@ -263,8 +193,8 @@
               <polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>
             </svg>
           </div>
-          <h3>Batch Playlist → ZIP</h3>
-          <p>Download an entire album or playlist as one numbered ZIP archive, built in parallel with cached tracks.</p>
+          <h3>Batch Page → ZIP</h3>
+          <p>Download a whole album or a 100-track playlist page as one numbered ZIP archive, built in parallel with cached tracks.</p>
         </article>
         <article class="feature-card">
           <div class="feature-icon-wrapper">
@@ -273,7 +203,7 @@
             </svg>
           </div>
           <h3>Instant 30s Previews</h3>
-          <p>Stream Spotify's 30-second preview right in the built-in player before committing to a download.</p>
+          <p>Stream a 30-second preview right in the built-in player before committing to a download — loaded on demand on later pages.</p>
         </article>
       </div>
     </section>
@@ -290,12 +220,12 @@
         <div class="step-card">
           <div class="step-num">2</div>
           <h3>Paste &amp; fetch</h3>
-          <p>Drop the link into the box above and press Download. Metadata is read from Spotify's public embed — no login needed.</p>
+          <p>Drop the link into the box above and press Download. Metadata comes from Spotify's public pages — no login needed.</p>
         </div>
         <div class="step-card">
           <div class="step-num">3</div>
           <h3>Grab your MP3s</h3>
-          <p>Download tracks one by one, grab the whole collection as a ZIP, or save just the HD cover art.</p>
+          <p>Download tracks one by one, a whole page of up to 100 as a ZIP, or just the HD cover. Long playlists page 100 songs at a time.</p>
         </div>
       </div>
     </section>
@@ -305,8 +235,8 @@
       <h2 class="section-title">Frequently Asked Questions</h2>
       <div class="faq-accordion">
         <details class="faq-item" open>
-          <summary class="faq-question">Is SkyDL free to use?</summary>
-          <div class="faq-answer">Yes — it's your own local copy, so there are no accounts, payments, limits, or ads. It runs on your machine and stores downloads in your home folder.</div>
+          <summary class="faq-question">Is CrimsonDL free to use?</summary>
+          <div class="faq-answer">Yes — it's your own local copy, so there are no accounts, payments, limits, or ads. It runs on your machine and stores caches in your home folder.</div>
         </details>
         <details class="faq-item">
           <summary class="faq-question">Do I need Spotify Premium or a Spotify account?</summary>
@@ -317,8 +247,12 @@
           <div class="faq-answer">For each track, the server searches YouTube with yt-dlp, scores the results by title, artist, and duration, downloads the best match, and converts it to a 320 kbps MP3 with ffmpeg. Covers and ID3 tags are added at the same time.</div>
         </details>
         <details class="faq-item">
+          <summary class="faq-question">How do playlists longer than 100 songs work?</summary>
+          <div class="faq-answer">Long playlists are split into pages of 100 songs. The header shows the total song count and current page, and a pager appears under the track list. Press <strong>Next</strong> to load tracks 101–200, 201–300, and so on, then download that page as its own ZIP or pick tracks one by one. Track numbers stay continuous across pages (101, 102, …).</div>
+        </details>
+        <details class="faq-item">
           <summary class="faq-question">Can I download a whole playlist as one ZIP?</summary>
-          <div class="faq-answer">Yes. Open a playlist or album and hit “Download All (ZIP)”. Tracks are fetched three at a time and packed into a single numbered ZIP archive. Spotify's public embed exposes up to 50 tracks per playlist.</div>
+          <div class="faq-answer">Yes — each page of up to 100 songs can be packed into one numbered ZIP archive. Open a playlist or album and hit “Download All (ZIP)” for short collections, or “Download Page 1 (ZIP)” for long playlists, then move to the next page for the next set of songs.</div>
         </details>
         <details class="faq-item">
           <summary class="faq-question">What quality are the files and tags?</summary>
@@ -326,11 +260,11 @@
         </details>
         <details class="faq-item">
           <summary class="faq-question">Why does a track sometimes fail or match the wrong video?</summary>
-          <div class="faq-answer">Matching is automatic, so obscure tracks, live versions, or region-locked YouTube videos can occasionally miss. Retry the track; if it keeps failing, check that yt-dlp is up to date (sudo pacman -Syu yt-dlp).</div>
+          <div class="faq-answer">Matching is automatic, so obscure tracks, live versions, or region-locked YouTube videos can occasionally miss. Click Retry; if it keeps failing, check that yt-dlp is up to date (sudo pacman -Syu yt-dlp).</div>
         </details>
         <details class="faq-item">
           <summary class="faq-question">Is downloading allowed?</summary>
-          <div class="faq-answer">Use SkyDL for personal archiving and content you have the rights to download. Respect copyright law and the terms of service of Spotify and YouTube in your country.</div>
+          <div class="faq-answer">Use CrimsonDL for personal archiving and content you have the rights to download. Respect copyright law and the terms of service of Spotify and YouTube in your country.</div>
         </details>
       </div>
     </section>
@@ -344,27 +278,25 @@
           <span class="logo-mark">
             <svg width="34" height="34" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
               <defs>
-                <linearGradient id="skyFootA" x1="4" y1="2" x2="32" y2="34" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#ffdc8f"/>
-                  <stop offset="0.52" stop-color="#ffa96b"/>
-                  <stop offset="1" stop-color="#8f9df0"/>
+                <linearGradient id="cdlFootA" x1="4" y1="2" x2="32" y2="34" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#ff6b84"/>
+                  <stop offset="0.55" stop-color="#ec2d57"/>
+                  <stop offset="1" stop-color="#c0123f"/>
                 </linearGradient>
-                <radialGradient id="skyFootB" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(18 14.6) rotate(90) scale(7)">
-                  <stop stop-color="#fffef8"/>
-                  <stop offset="1" stop-color="#ffe6b0"/>
-                </radialGradient>
               </defs>
-              <rect width="36" height="36" rx="11" fill="url(#skyFootA)"/>
-              <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="10.25" stroke="#fff" stroke-opacity="0.55" stroke-width="1.5"/>
-              <circle cx="18" cy="14.6" r="6.2" fill="url(#skyFootB)"/>
-              <path d="M6.2 22.4c4.6-1 8-2.9 10.6-5.7" stroke="#fff" stroke-width="2.1" stroke-linecap="round" opacity="0.92"/>
-              <path d="M29.8 22.4c-4.6-1-8-2.9-10.6-5.7" stroke="#fff" stroke-width="2.1" stroke-linecap="round" opacity="0.92"/>
-              <path d="M12.6 28.6c1.8-.3 3.7-.4 5.4-.4 2.2 0 4 .2 5.4.6" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity="0.78"/>
+              <rect width="36" height="36" rx="11" fill="url(#cdlFootA)"/>
+              <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="10.25" stroke="#fff" stroke-opacity="0.35" stroke-width="1.5"/>
+              <circle cx="11.4" cy="20.8" r="6" fill="#fff" fill-opacity="0.14" stroke="#fff" stroke-width="2.1"/>
+              <circle cx="24.6" cy="20.8" r="6" fill="#fff" fill-opacity="0.14" stroke="#fff" stroke-width="2.1"/>
+              <path d="M17.4 19.9c.2-1.2 1-1.2 1.2 0" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/>
+              <path d="M5.5 19.2 2.9 17.5M30.5 19.2l2.6-1.7" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity="0.9"/>
+              <path d="M26.8 5.6c.5 2.7 1.6 3.8 4.3 4.3-2.7.5-3.8 1.6-4.3 4.3-.5-2.7-1.6-3.8-4.3-4.3 2.7-.5 3.8-1.6 4.3-4.3Z" fill="#fff"/>
+              <circle cx="8.6" cy="10.4" r="1.15" fill="#fff" opacity="0.85"/>
             </svg>
           </span>
-          <span class="brand-name" style="font-size: 1.25rem;">Sky<span class="accent-dl">DL</span><span class="tld-tag">local</span></span>
+          <span class="brand-name" style="font-size: 1.25rem;">Crimson<span class="accent-dl">DL</span><span class="tld-tag">local</span></span>
         </a>
-        <p>A luminous Spotify track &amp; playlist downloader with HD album art, running entirely on your own machine.</p>
+        <p>A crisp, crimson-bright Spotify track &amp; playlist downloader with HD album art, running entirely on your own machine.</p>
       </div>
       <div class="footer-links-grid">
         <div class="footer-col">
@@ -372,6 +304,7 @@
           <a href="#top" data-sample="https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT">Song → MP3</a>
           <a href="#top" data-sample="https://open.spotify.com/album/1DFixLWuPkv3KT3TnV35m3">Album → ZIP</a>
           <a href="#top" data-sample="https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M">Playlist → ZIP</a>
+          <a href="#top" data-sample="https://open.spotify.com/playlist/37i9dQZF1DWSqmBTGDYngZ">200-song playlist → Pages</a>
         </div>
         <div class="footer-col">
           <h3>Learn</h3>
@@ -388,7 +321,7 @@
       </div>
     </div>
     <div class="container footer-legal">
-      &copy; 2026 SkyDL · Independent self-hosted project, not affiliated with Spotify, YouTube, or thatgamecompany. For personal use only.
+      &copy; 2026 CrimsonDL · Independent self-hosted project, not affiliated with Spotify, YouTube, or any rights holders. Original UI artwork. For personal use only.
     </div>
   </footer>
 

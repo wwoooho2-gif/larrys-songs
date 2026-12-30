@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=SkyDL
+Name=CrimsonDL
 GenericName=Spotify Music Downloader
-Comment=A luminous Spotify downloader — tracks, albums and playlists as 320 kbps MP3
+Comment=A clean crimson Spotify downloader — tracks, albums and playlists as 320 kbps MP3 with 100-song pages
 Exec=/home/furina/spotdl-local/launch.sh
 Icon=/home/furina/spotdl-local/static/favicon.svg
 Terminal=false

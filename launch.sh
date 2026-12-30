@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launch SkyDL: start the server if needed, then open it in the browser.
+# Launch CrimsonDL: start the server if needed, then open it in the browser.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -18,7 +18,7 @@ if ! curl -fsS --max-time 1 "$URL/api/health" >/dev/null 2>&1; then
 fi
 
 if ! curl -fsS --max-time 2 "$URL/api/health" >/dev/null 2>&1; then
-  echo "SkyDL failed to start. See $CACHE/server.log" >&2
+  echo "CrimsonDL failed to start. See $CACHE/server.log" >&2
   exit 1
 fi
 

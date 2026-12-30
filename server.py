@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CrimsonDL Local - a self-hosted, crimson-themed Spotify -> MP3 320kbps downloader.
+"""Larry's Songs Local - a self-hosted, larry-themed Spotify -> MP3 320kbps downloader.
 
 Reads public metadata from Spotify's embed pages, finds the matching audio on
 YouTube with yt-dlp, converts it to 320 kbps MP3 with ffmpeg, and embeds HD
@@ -38,14 +38,14 @@ BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 
 CACHE_ROOT = Path(
-    os.environ.get("SPOTDL_LOCAL_CACHE", Path.home() / ".cache" / "spotdl-local")
+    os.environ.get("LARRYS_SONGS_CACHE", Path.home() / ".cache" / "larrys-songs")
 ).expanduser()
 TRACK_CACHE = CACHE_ROOT / "tracks"
 JOBS_DIR = CACHE_ROOT / "jobs"
 TMP_DIR = CACHE_ROOT / "tmp"
 
-HOST = os.environ.get("SPOTDL_LOCAL_HOST", "127.0.0.1")
-PORT = int(os.environ.get("SPOTDL_LOCAL_PORT", "8765"))
+HOST = os.environ.get("LARRYS_SONGS_HOST", "127.0.0.1")
+PORT = int(os.environ.get("LARRYS_SONGS_PORT", "8765"))
 
 YTDLP_BIN = os.environ.get("YTDLP_BIN") or shutil.which("yt-dlp") or ""
 FFMPEG_BIN = os.environ.get("FFMPEG_BIN") or shutil.which("ffmpeg") or ""
@@ -1384,7 +1384,7 @@ def sniff_image_mime(data: bytes) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "CrimsonDL-Local/1.0"
+    server_version = "Larry's Songs-Local/1.0"
     protocol_version = "HTTP/1.1"
 
     # ---------- low level helpers ---------- #
@@ -1635,11 +1635,11 @@ def main() -> int:
         httpd = Server((HOST, PORT), Handler)
     except OSError as exc:
         print(f"Could not listen on {HOST}:{PORT}: {exc}", file=sys.stderr)
-        print("Is CrimsonDL already running? Try opening http://127.0.0.1:%d" % PORT, file=sys.stderr)
-        print("Or pick another port: SPOTDL_LOCAL_PORT=8766 ./run.sh", file=sys.stderr)
+        print("Is Larry's Songs already running? Try opening http://127.0.0.1:%d" % PORT, file=sys.stderr)
+        print("Or pick another port: LARRYS_SONGS_PORT=8766 ./run.sh", file=sys.stderr)
         return 1
     print()
-    print("  CrimsonDL is running")
+    print("  Larry's Songs is running")
     print(f"  -> http://{HOST}:{PORT}")
     print(f"  cache: {CACHE_ROOT}")
     print("  Press Ctrl+C to stop.")
@@ -1647,7 +1647,7 @@ def main() -> int:
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopping CrimsonDL…")
+        print("\nStopping Larry's Songs…")
     finally:
         httpd.server_close()
         EXECUTOR.shutdown(wait=False, cancel_futures=True)

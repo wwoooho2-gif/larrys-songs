@@ -1,5 +1,5 @@
 /* ==========================================================================
-   CrimsonDL — a crisp, crimson-and-rose Spotify downloader
+   Larry's Songs — a crisp, larry-and-rose Spotify downloader
    Clean white canvas · charcoal ink · rose sparkle accents
    ========================================================================== */
 
@@ -16,8 +16,8 @@
   --faint: #b59ba7;
   --line: #f3d8e0;
   --line-strong: #e9bccb;
-  --crimson: #df1f4f;
-  --crimson-deep: #b3123c;
+  --larry: #df1f4f;
+  --larry-deep: #b3123c;
   --rose: #ff6b8a;
   --rose-soft: #ffd3de;
   --charcoal: #24141b;
@@ -89,7 +89,7 @@ img {
 }
 
 :focus-visible {
-  outline: 2px solid var(--crimson);
+  outline: 2px solid var(--larry);
   outline-offset: 2px;
 }
 
@@ -239,7 +239,7 @@ img {
 }
 
 .accent-dl {
-  color: var(--crimson);
+  color: var(--larry);
 }
 
 .tld-tag {
@@ -247,7 +247,7 @@ img {
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
   background: var(--blush);
   border: 1px solid var(--rose-soft);
   padding: 2px 6px;
@@ -279,14 +279,14 @@ img {
   bottom: 0;
   height: 2px;
   border-radius: 2px;
-  background: linear-gradient(90deg, var(--rose), var(--crimson));
+  background: linear-gradient(90deg, var(--rose), var(--larry));
   transform: scaleX(0);
   transform-origin: left;
   transition: transform 0.22s var(--ease);
 }
 
 .nav-link:hover {
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
 }
 
 .nav-link:hover::after {
@@ -312,7 +312,7 @@ img {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--crimson);
+  background: var(--larry);
   box-shadow: 0 0 0 3px rgba(223, 31, 79, 0.14);
   animation: dot-pulse 2.6s ease-in-out infinite;
 }
@@ -339,7 +339,7 @@ img {
 .theme-toggle:hover {
   border-color: var(--rose);
   background: var(--surface-soft);
-  color: var(--crimson);
+  color: var(--larry);
   transform: translateY(-1px) rotate(-6deg);
   box-shadow: var(--shadow-sm);
 }
@@ -364,7 +364,7 @@ img {
 
 :root[data-theme="dark"] .theme-toggle .icon-sun {
   display: block;
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
 }
 
 /* --------------------------------------------------------------------------
@@ -398,7 +398,7 @@ img {
   height: 17px;
   right: 8%;
   top: 21%;
-  color: var(--crimson);
+  color: var(--larry);
   animation-duration: 5s;
   animation-delay: -1.6s;
 }
@@ -419,7 +419,7 @@ img {
   gap: 9px;
   background: var(--surface);
   border: 1px solid var(--line);
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
   font-size: 0.78rem;
   font-weight: 750;
   letter-spacing: 0.015em;
@@ -432,7 +432,7 @@ img {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--crimson);
+  background: var(--larry);
   box-shadow: 0 0 0 3px rgba(223, 31, 79, 0.15);
   animation: dot-pulse 2.4s ease-in-out infinite;
 }
@@ -452,7 +452,7 @@ img {
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  color: var(--crimson);
+  color: var(--larry);
 }
 
 .spark-inline {
@@ -461,7 +461,7 @@ img {
   height: 0.38em;
   margin-left: 0.08em;
   vertical-align: 0.1em;
-  color: var(--crimson);
+  color: var(--larry);
   animation: spark-pulse 3.2s ease-in-out infinite;
 }
 
@@ -516,7 +516,7 @@ img {
 
 .input-wrapper:focus-within {
   background: var(--surface);
-  border-color: var(--crimson);
+  border-color: var(--larry);
   box-shadow: var(--ring);
 }
 
@@ -527,7 +527,7 @@ img {
 }
 
 .input-wrapper:focus-within .input-icon {
-  color: var(--crimson);
+  color: var(--larry);
 }
 
 .url-input {
@@ -555,7 +555,7 @@ img {
   border: 1px solid var(--line-strong);
   border-radius: 10px;
   background: var(--surface);
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
   font-size: 0.8rem;
   font-weight: 750;
   cursor: pointer;
@@ -578,7 +578,7 @@ img {
   border: none;
   border-radius: 50%;
   background: var(--blush);
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
   font-size: 0.78rem;
   line-height: 1;
   cursor: pointer;
@@ -593,7 +593,7 @@ img {
   transform: scale(1.06);
 }
 
-/* Primary button — crimson gradient with in-button progress fill (--btn-fill) */
+/* Primary button — larry gradient with in-button progress fill (--btn-fill) */
 .btn-primary {
   position: relative;
   display: inline-flex;
@@ -664,7 +664,7 @@ img {
   flex-shrink: 0;
   border-radius: 50%;
   border: 2.5px solid rgba(223, 31, 79, 0.2);
-  border-top-color: var(--crimson);
+  border-top-color: var(--larry);
   animation: spin 0.72s linear infinite;
 }
 
@@ -723,7 +723,7 @@ img {
 .sample-chip:hover {
   background: var(--surface);
   border-color: var(--rose);
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
   transform: translateY(-1px);
   box-shadow: var(--shadow-sm);
 }
@@ -762,7 +762,7 @@ img {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: var(--crimson);
+  color: var(--larry);
 }
 
 .toast.success .toast-icon {
@@ -787,7 +787,7 @@ img {
   bottom: 0;
   height: 3px;
   width: 100%;
-  background: linear-gradient(90deg, var(--rose), var(--crimson));
+  background: linear-gradient(90deg, var(--rose), var(--larry));
   transform-origin: left center;
   animation: toast-progress var(--toast-duration, 4000ms) linear forwards;
 }
@@ -886,7 +886,7 @@ img {
   flex-wrap: wrap;
   align-items: center;
   gap: 5px 8px;
-  color: var(--crimson);
+  color: var(--larry);
   font-size: 0.76rem;
   font-weight: 800;
   letter-spacing: 0.085em;
@@ -950,8 +950,8 @@ img {
 }
 
 .btn-ghost:hover:not(:disabled) {
-  border-color: var(--crimson);
-  color: var(--crimson-deep);
+  border-color: var(--larry);
+  color: var(--larry-deep);
   background: #fff7f9;
   transform: translateY(-1px);
   box-shadow: var(--shadow-sm);
@@ -993,7 +993,7 @@ img {
 
 .action-progress-count {
   flex-shrink: 0;
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
@@ -1038,7 +1038,7 @@ img {
   background: #fff1f4;
   border: 1px solid var(--line-strong);
   border-radius: 12px;
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
   font-size: 0.82rem;
   font-weight: 600;
   line-height: 1.45;
@@ -1076,7 +1076,7 @@ img {
 
 .filter-wrapper:focus-within {
   background: var(--surface);
-  border-color: var(--crimson);
+  border-color: var(--larry);
   box-shadow: var(--ring);
 }
 
@@ -1151,8 +1151,8 @@ img {
 }
 
 .pager-btn:hover:not(:disabled) {
-  border-color: var(--crimson);
-  color: var(--crimson-deep);
+  border-color: var(--larry);
+  color: var(--larry-deep);
   background: #fff7f9;
   transform: translateY(-1px);
   box-shadow: var(--shadow-sm);
@@ -1229,7 +1229,7 @@ img {
 
 .pager-dot:hover {
   border-color: var(--rose);
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
   background: var(--surface);
   transform: translateY(-1px);
 }
@@ -1282,7 +1282,7 @@ img {
 .track-row.playing {
   background: #fff1f5;
   border-color: var(--rose);
-  box-shadow: inset 3px 0 0 var(--crimson), var(--shadow-sm);
+  box-shadow: inset 3px 0 0 var(--larry), var(--shadow-sm);
 }
 
 .track-row.paused {
@@ -1335,7 +1335,7 @@ img {
   width: 3px;
   height: 6px;
   border-radius: 2px;
-  background: var(--crimson);
+  background: var(--larry);
   animation: eq-bounce 0.8s ease-in-out infinite;
 }
 
@@ -1398,7 +1398,7 @@ img {
 
 .track-row.playing .track-title,
 .track-row.done .track-title {
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
 }
 
 .track-artist {
@@ -1413,7 +1413,7 @@ img {
 
 .track-status {
   margin-top: 3px;
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
   font-size: 0.73rem;
   font-weight: 650;
   white-space: nowrap;
@@ -1485,14 +1485,14 @@ img {
   border: 1.5px solid var(--line);
   border-radius: 11px;
   background: var(--surface);
-  color: var(--crimson);
+  color: var(--larry);
   cursor: pointer;
   transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease,
     transform 0.15s var(--ease), box-shadow 0.18s ease;
 }
 
 .icon-btn:hover:not(:disabled) {
-  border-color: var(--crimson);
+  border-color: var(--larry);
   background: #fff1f5;
   transform: translateY(-1px);
   box-shadow: var(--shadow-sm);
@@ -1526,7 +1526,7 @@ img {
     #ffd0dc calc(var(--btn-fill, 0) * 100%),
     #ffffff 0
   );
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
   font-size: 0.81rem;
   font-weight: 750;
   white-space: nowrap;
@@ -1536,8 +1536,8 @@ img {
 }
 
 .btn-row:hover:not(:disabled) {
-  border-color: var(--crimson);
-  color: var(--crimson);
+  border-color: var(--larry);
+  color: var(--larry);
   transform: translateY(-1px);
   box-shadow: var(--shadow-sm);
 }
@@ -1553,7 +1553,7 @@ img {
 
 .track-row.done .btn-row {
   border-color: var(--rose-soft);
-  color: var(--crimson);
+  color: var(--larry);
 }
 
 .track-row.error .btn-row {
@@ -1776,7 +1776,7 @@ section[id] {
   border-radius: 14px;
   background: linear-gradient(135deg, #ffe1e9, #fff2f5);
   border: 1px solid #ffd3de;
-  color: var(--crimson);
+  color: var(--larry);
 }
 
 .feature-card h3 {
@@ -1900,7 +1900,7 @@ section[id] {
   height: 24px;
   border-radius: 8px;
   background: #fff1f5;
-  color: var(--crimson);
+  color: var(--larry);
   font-size: 1rem;
   font-weight: 800;
   line-height: 24px;
@@ -1911,7 +1911,7 @@ section[id] {
 
 .faq-item[open] .faq-question::after {
   content: "−";
-  background: var(--crimson);
+  background: var(--larry);
   color: #fff;
   transform: translateY(-50%) rotate(180deg);
 }
@@ -1921,7 +1921,7 @@ section[id] {
 }
 
 .faq-item[open] .faq-question:hover::after {
-  background: var(--crimson-deep);
+  background: var(--larry-deep);
 }
 
 .faq-answer {
@@ -1932,7 +1932,7 @@ section[id] {
 }
 
 .faq-answer strong {
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
   font-weight: 750;
 }
 
@@ -1993,7 +1993,7 @@ section[id] {
 }
 
 .footer-col a:hover {
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
 }
 
 .footer-muted {
@@ -2086,7 +2086,7 @@ section[id] {
   width: 3px;
   height: 6px;
   border-radius: 2px;
-  background: var(--crimson);
+  background: var(--larry);
   animation: eq-bounce 0.8s ease-in-out infinite;
 }
 
@@ -2185,8 +2185,8 @@ section[id] {
 }
 
 .player-btn-close:hover {
-  border-color: var(--crimson);
-  color: var(--crimson);
+  border-color: var(--larry);
+  color: var(--larry);
   background: #fff5f8;
 }
 
@@ -2351,7 +2351,7 @@ section[id] {
 }
 
 /* --------------------------------------------------------------------------
-   Dark theme — deep plum ink, warm rose glow, bright crimson accents
+   Dark theme — deep plum ink, warm rose glow, bright larry accents
    Toggled by #theme-toggle ([data-theme="dark"] on <html>)
    -------------------------------------------------------------------------- */
 
@@ -2368,8 +2368,8 @@ section[id] {
   --faint: #846a76;
   --line: #35222d;
   --line-strong: #563041;
-  --crimson: #ff6b8a;
-  --crimson-deep: #ff9fb4;
+  --larry: #ff6b8a;
+  --larry-deep: #ff9fb4;
   --rose: #ff7d98;
   --rose-soft: #5a2a3c;
   --charcoal: #fbf1f4;
@@ -2462,8 +2462,8 @@ section[id] {
 
 :root[data-theme="dark"] .btn-ghost:hover:not(:disabled) {
   background: #2a1621;
-  border-color: var(--crimson);
-  color: var(--crimson-deep);
+  border-color: var(--larry);
+  color: var(--larry-deep);
 }
 
 :root[data-theme="dark"] .bar,
@@ -2475,7 +2475,7 @@ section[id] {
 :root[data-theme="dark"] .result-note {
   background: #29141e;
   border-color: var(--line-strong);
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
 }
 
 /* Pager */
@@ -2485,8 +2485,8 @@ section[id] {
 
 :root[data-theme="dark"] .pager-btn:not(.pager-btn-next):hover:not(:disabled) {
   background: #2a1721;
-  border-color: var(--crimson);
-  color: var(--crimson-deep);
+  border-color: var(--larry);
+  color: var(--larry-deep);
 }
 
 :root[data-theme="dark"] .pager-dot {
@@ -2540,7 +2540,7 @@ section[id] {
 
 :root[data-theme="dark"] .icon-btn:not(.playing):hover:not(:disabled) {
   background: #2c1622;
-  border-color: var(--crimson);
+  border-color: var(--larry);
 }
 
 :root[data-theme="dark"] .btn-row {
@@ -2554,13 +2554,13 @@ section[id] {
 }
 
 :root[data-theme="dark"] .btn-row:hover:not(:disabled) {
-  border-color: var(--crimson);
-  color: var(--crimson);
+  border-color: var(--larry);
+  color: var(--larry);
 }
 
 :root[data-theme="dark"] .track-row.done .btn-row {
   border-color: var(--rose-soft);
-  color: var(--crimson-deep);
+  color: var(--larry-deep);
 }
 
 :root[data-theme="dark"] .track-row.error .btn-row {
@@ -2591,7 +2591,7 @@ section[id] {
 
 :root[data-theme="dark"] .faq-question::after {
   background: #2a1721;
-  color: var(--crimson);
+  color: var(--larry);
 }
 
 :root[data-theme="dark"] .faq-question:hover::after {
@@ -2628,8 +2628,8 @@ section[id] {
 
 :root[data-theme="dark"] .player-btn-close:hover {
   background: #2a1721;
-  border-color: var(--crimson);
-  color: var(--crimson);
+  border-color: var(--larry);
+  color: var(--larry);
 }
 
 /* --------------------------------------------------------------------------

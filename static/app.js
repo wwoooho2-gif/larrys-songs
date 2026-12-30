@@ -1,4 +1,4 @@
-/* CrimsonDL — frontend logic (vanilla JS, no dependencies) */
+/* Larry's Songs — frontend logic (vanilla JS, no dependencies) */
 (() => {
   "use strict";
 
@@ -129,7 +129,7 @@
     typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-color-scheme: dark)")
       : null;
-  const THEME_KEY = "crimsondl-theme";
+  const THEME_KEY = "larryssongs-theme";
 
   const toastEl = $("#toast");
   const toastIcon = $("#toast-icon");

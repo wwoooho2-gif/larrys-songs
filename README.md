@@ -16,6 +16,30 @@ and `ffmpeg` binaries.
 > **Personal use only.** Use Larry's Songs for personal archiving and content you have the right
 > to download. Respect copyright law and the terms of service of Spotify and YouTube.
 
+---
+
+## 📸 Website Previews
+
+### 1. Dark Mode (Home)
+![Dark Home Preview](assets/previews/02_dark_home.png)
+
+### 2. Light Mode (Home)
+![Light Home Preview](assets/previews/01_light_home.png)
+
+### 3. Album View & Tracks (Dark Mode)
+![Dark Album Preview](assets/previews/04_dark_album.png)
+
+### 4. Interactive Preview Player (Dark Mode)
+![Dark Player Preview](assets/previews/05_dark_player.png)
+
+### 5. 200-Song Playlist with Pager (Dark Mode)
+![Dark Playlist Pager Preview](assets/previews/06_dark_playlist_page1.png)
+
+### 6. Mobile Layout (390px Dark Mode)
+![Mobile Dark Preview](assets/previews/07_mobile_dark_home.png)
+
+---
+
 ## Quick start
 
 ```bash

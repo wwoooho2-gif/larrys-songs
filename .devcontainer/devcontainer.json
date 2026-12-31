@@ -1,0 +1,22 @@
+{
+  "name": "Larry's Songs",
+  "image": "mcr.microsoft.com/devcontainers/universal:2-linux",
+  "features": {},
+  "onCreateCommand": "sudo apt-get update && sudo apt-get install -y ffmpeg && sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp -o /usr/local/bin/yt-dlp && sudo chmod +x /usr/local/bin/yt-dlp",
+  "postStartCommand": "nohup python3 server.py > /tmp/larrys-songs.log 2>&1 < /dev/null &",
+  "forwardPorts": [8765],
+  "portsAttributes": {
+    "8765": {
+      "label": "Larry's Songs",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "remoteEnv": {
+    "LARRYS_SONGS_HOST": "0.0.0.0"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python"]
+    }
+  }
+}

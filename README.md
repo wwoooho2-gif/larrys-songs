@@ -16,6 +16,8 @@ and `ffmpeg` binaries.
 > **Personal use only.** Use Larry's Songs for personal archiving and content you have the right
 > to download. Respect copyright law and the terms of service of Spotify and YouTube.
 
+[![Open in GitHub Codespaces](https://img.shields.io/badge/Open%20in%20GitHub%20Codespaces-181717?logo=github)](https://github.com/codespaces/new?hide_repo_select=true&ref=main&repo=wwoooho2-gif/larrys-songs)
+
 ---
 
 ## 📸 Website Previews
@@ -40,7 +42,26 @@ and `ffmpeg` binaries.
 
 ---
 
-## Quick start
+## Quick start (npm)
+
+**Prerequisites:** Python 3, `yt-dlp`, and `ffmpeg` installed on your PATH.
+See **[WINDOWS_SETUP.md](WINDOWS_SETUP.md)** for step-by-step Windows instructions.
+
+```bash
+# From a clone of the repo (or after `npm install -g .`):
+npm install
+npm start
+# or:
+npx .
+# or globally:
+npm install -g .
+larrys-songs
+```
+
+The launcher starts the local server and opens <http://127.0.0.1:8765> in your browser.
+Set `PORT=9876` or `LARRYS_SONGS_PORT=9876` to change the port.
+
+## Quick start (Python / Linux)
 
 ```bash
 ~/larrys-songs/run.sh            # foreground server on http://127.0.0.1:8765

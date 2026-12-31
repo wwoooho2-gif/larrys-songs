@@ -45,7 +45,7 @@ JOBS_DIR = CACHE_ROOT / "jobs"
 TMP_DIR = CACHE_ROOT / "tmp"
 
 HOST = os.environ.get("LARRYS_SONGS_HOST", "127.0.0.1")
-PORT = int(os.environ.get("LARRYS_SONGS_PORT", "8765"))
+PORT = int(os.environ.get("LARRYS_SONGS_PORT") or os.environ.get("PORT") or "8765")
 
 YTDLP_BIN = os.environ.get("YTDLP_BIN") or shutil.which("yt-dlp") or ""
 FFMPEG_BIN = os.environ.get("FFMPEG_BIN") or shutil.which("ffmpeg") or ""

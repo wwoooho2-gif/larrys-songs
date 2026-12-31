@@ -110,3 +110,21 @@ So you don't have to type commands every time:
   python -m pip install --upgrade yt-dlp
   ```
 - **Downloads location:** Downloaded MP3s and ZIP files go straight to your browser's standard **Downloads** folder.
+
+---
+
+## Option C: Run with npm (if you have Node.js installed)
+
+1. Install **Node.js LTS** from [nodejs.org](https://nodejs.org/), plus Python 3, yt-dlp and FFmpeg (Steps 1 & 3 above).
+2. Clone or download the repo as in Step 2, then open PowerShell in the `larrys-songs` folder.
+3. Run:
+   ```cmd
+   npm install
+   npm start
+   ```
+   Or install globally so you can launch it from anywhere:
+   ```cmd
+   npm install -g .
+   larrys-songs
+   ```
+4. It starts the server and opens `http://127.0.0.1:8765` in your browser.

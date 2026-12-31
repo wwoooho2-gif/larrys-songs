@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Larry's Songs Local - a self-hosted, larry-themed Spotify -> MP3 320kbps downloader.
+"""Larry's Songs Local - a self-hosted, Larry's Songs-themed Spotify -> MP3 320kbps downloader.
 
 Reads public metadata from Spotify's embed pages, finds the matching audio on
 YouTube with yt-dlp, converts it to 320 kbps MP3 with ffmpeg, and embeds HD
@@ -10,6 +10,9 @@ Standard library only (plus the `yt-dlp` and `ffmpeg` binaries).
 
 from __future__ import annotations
 
+import argparse
+import errno
+import http.client
 import json
 import mimetypes
 import os
@@ -25,6 +28,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import webbrowser
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -34,12 +38,47 @@ from pathlib import Path
 # Configuration
 # --------------------------------------------------------------------------- #
 
-BASE_DIR = Path(__file__).resolve().parent
-STATIC_DIR = BASE_DIR / "static"
+IS_WINDOWS = os.name == "nt"
+IS_FROZEN = bool(getattr(sys, "frozen", False))
 
-CACHE_ROOT = Path(
-    os.environ.get("LARRYS_SONGS_CACHE", Path.home() / ".cache" / "larrys-songs")
-).expanduser()
+if IS_FROZEN:
+    # PyInstaller unpacks bundled static files and helper tools into _MEIPASS;
+    # the Larry's Songs.exe itself lives next to it in the user's folder.
+    BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent)).resolve()
+    EXE_DIR = Path(sys.executable).resolve().parent
+else:
+    BUNDLE_DIR = Path(__file__).resolve().parent
+    EXE_DIR = BUNDLE_DIR
+
+BASE_DIR = BUNDLE_DIR
+STATIC_DIR = BUNDLE_DIR / "static"
+
+
+def _default_cache_root() -> Path:
+    configured = os.environ.get("LARRYS_SONGS_CACHE")
+    if configured:
+        return Path(configured).expanduser()
+    if IS_WINDOWS:
+        local_app_data = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+        if local_app_data:
+            return Path(local_app_data) / "LarrysSongs"
+    return Path.home() / ".cache" / "larrys-songs"
+
+
+def _find_bundled_tool(name: str) -> str:
+    """Find yt-dlp / ffmpeg bundled inside the EXE, sitting beside it, or on PATH."""
+    exe_name = f"{name}.exe" if IS_WINDOWS else name
+    candidates: list[Path] = []
+    if IS_FROZEN:
+        candidates += [BUNDLE_DIR / exe_name, EXE_DIR / exe_name]
+    candidates += [BASE_DIR / "bin" / exe_name, BASE_DIR / exe_name]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return shutil.which(name) or shutil.which(exe_name) or ""
+
+
+CACHE_ROOT = _default_cache_root()
 TRACK_CACHE = CACHE_ROOT / "tracks"
 JOBS_DIR = CACHE_ROOT / "jobs"
 TMP_DIR = CACHE_ROOT / "tmp"
@@ -47,8 +86,8 @@ TMP_DIR = CACHE_ROOT / "tmp"
 HOST = os.environ.get("LARRYS_SONGS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("LARRYS_SONGS_PORT") or os.environ.get("PORT") or "8765")
 
-YTDLP_BIN = os.environ.get("YTDLP_BIN") or shutil.which("yt-dlp") or ""
-FFMPEG_BIN = os.environ.get("FFMPEG_BIN") or shutil.which("ffmpeg") or ""
+YTDLP_BIN = os.environ.get("YTDLP_BIN") or _find_bundled_tool("yt-dlp")
+FFMPEG_BIN = os.environ.get("FFMPEG_BIN") or _find_bundled_tool("ffmpeg")
 
 UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -789,32 +828,98 @@ class TrackError(Exception):
     pass
 
 
-def _find_node() -> tuple[str, list[str]]:
-    """Return (env PATH addition, extra yt-dlp args) for a JS runtime."""
-    node = shutil.which("node")
-    if not node:
-        candidates = [
-            Path.home() / ".local" / "bin" / "node",
-            Path("/usr/local/bin/node"),
-            Path("/usr/bin/node"),
-        ]
-        mise_root = Path.home() / ".local" / "share" / "mise" / "installs" / "node"
-        if mise_root.is_dir():
-            candidates = sorted(mise_root.glob("*/bin/node"), reverse=True) + candidates
-        for candidate in candidates:
-            if candidate.is_file() and os.access(candidate, os.X_OK):
-                node = str(candidate)
-                break
-    if node:
-        return str(Path(node).parent), ["--js-runtimes", f"node:{node}"]
+def _find_js_runtime() -> tuple[str, list[str]]:
+    """Return (directory to prepend to PATH, extra yt-dlp args) for a JS runtime.
+
+    yt-dlp 2026.x uses a JavaScript runtime (Node or Deno) to solve YouTube's
+    player challenges. On Windows the portable EXE bundles node.exe so the
+    friend's PC does not need anything pre-installed.
+    """
+    candidates: list[tuple[str, str]] = []
+    if IS_WINDOWS or IS_FROZEN:
+        for base in (BUNDLE_DIR, EXE_DIR):
+            for kind, filename in (("node", "node.exe"), ("deno", "deno.exe")):
+                candidate = base / filename
+                if candidate.is_file():
+                    candidates.append((kind, str(candidate)))
+        for kind, names in (("node", ("node.exe", "node")), ("deno", ("deno.exe", "deno"))):
+            for name in names:
+                found = shutil.which(name)
+                if found:
+                    candidates.append((kind, found))
+                    break
+        if IS_WINDOWS:
+            for env_key in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+                root = os.environ.get(env_key)
+                if not root:
+                    continue
+                for kind, parts in (
+                    ("node", ("nodejs", "node.exe")),
+                    ("deno", ("Deno", "deno.exe")),
+                ):
+                    candidate = Path(root).joinpath(*parts)
+                    if candidate.is_file():
+                        candidates.append((kind, str(candidate)))
+    else:
+        node = shutil.which("node")
+        if not node:
+            path_candidates = [
+                Path.home() / ".local" / "bin" / "node",
+                Path("/usr/local/bin/node"),
+                Path("/usr/bin/node"),
+            ]
+            mise_root = Path.home() / ".local" / "share" / "mise" / "installs" / "node"
+            if mise_root.is_dir():
+                path_candidates = sorted(mise_root.glob("*/bin/node"), reverse=True) + path_candidates
+            for candidate in path_candidates:
+                if candidate.is_file() and os.access(candidate, os.X_OK):
+                    node = str(candidate)
+                    break
+        if node:
+            candidates.append(("node", node))
+        deno = shutil.which("deno")
+        if deno:
+            candidates.append(("deno", deno))
+
+    seen: set[str] = set()
+    for kind, path in candidates:
+        if path in seen or not Path(path).is_file():
+            continue
+        seen.add(path)
+        return str(Path(path).parent), ["--js-runtimes", f"{kind}:{path}"]
     return "", []
 
 
-_NODE_DIR, JS_RUNTIME_ARGS = _find_node()
+_JS_RUNTIME_DIR, JS_RUNTIME_ARGS = _find_js_runtime()
 SUBPROC_ENV = os.environ.copy()
+if IS_FROZEN:
+    # Do not leak PyInstaller's onefile bookkeeping into the helper tools.
+    # yt-dlp.exe is itself a PyInstaller bundle; inheriting our _MEI home dir
+    # or parent-process marker makes its bootloader try to reuse our bundle
+    # and fail its security validation instead of unpacking normally.
+    for _pyi_var in (
+        "_PYI_APPLICATION_HOME_DIR",
+        "_PYI_ARCHIVE_FILE",
+        "_PYI_PARENT_PROCESS_LEVEL",
+        "_PYI_SPLASH_IPC",
+        "_MEIPASS2",
+    ):
+        SUBPROC_ENV.pop(_pyi_var, None)
 SUBPROC_ENV["PYTHONUNBUFFERED"] = "1"
-if _NODE_DIR:
-    SUBPROC_ENV["PATH"] = _NODE_DIR + os.pathsep + SUBPROC_ENV.get("PATH", "")
+SUBPROC_ENV["PYTHONIOENCODING"] = "utf-8"
+SUBPROC_ENV["PYTHONUTF8"] = "1"
+_EXTRA_PATH_DIRS: list[str] = []
+if _JS_RUNTIME_DIR:
+    _EXTRA_PATH_DIRS.append(_JS_RUNTIME_DIR)
+if IS_FROZEN:
+    for directory in (str(BUNDLE_DIR), str(EXE_DIR)):
+        if directory not in _EXTRA_PATH_DIRS:
+            _EXTRA_PATH_DIRS.append(directory)
+if _EXTRA_PATH_DIRS:
+    SUBPROC_ENV["PATH"] = os.pathsep.join(_EXTRA_PATH_DIRS + [SUBPROC_ENV.get("PATH", "")])
+
+# Hide the transient yt-dlp/ffmpeg console windows on Windows.
+SUBPROC_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if IS_WINDOWS else 0
 
 NOISE_RE = re.compile(
     r"\b(official\s*(music\s*)?(video|audio)|music\s*video|lyric(s)?(\s*video)?|"
@@ -845,7 +950,14 @@ def search_youtube(query: str, count: int = 8) -> list[dict]:
     ]
     try:
         proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=90, env=SUBPROC_ENV
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=90,
+            env=SUBPROC_ENV,
+            creationflags=SUBPROC_FLAGS,
         )
     except subprocess.TimeoutExpired:
         raise TrackError("YouTube search timed out. Please try again.")
@@ -945,8 +1057,11 @@ def download_video(video_id: str, outdir: Path, progress_cb=None) -> None:
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         bufsize=1,
         env=SUBPROC_ENV,
+        creationflags=SUBPROC_FLAGS,
     )
 
     def _kill():
@@ -1041,7 +1156,16 @@ def convert_to_mp3(src: Path, dest: Path, track: dict, cover: Path | None) -> No
         ]
     cmd += ["-f", "mp3", str(dest)]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180, env=SUBPROC_ENV)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+            env=SUBPROC_ENV,
+            creationflags=SUBPROC_FLAGS,
+        )
     except subprocess.TimeoutExpired:
         raise TrackError("ffmpeg timed out while converting the audio.")
     if proc.returncode != 0 or not dest.exists() or dest.stat().st_size < 1024:
@@ -1197,7 +1321,7 @@ class Job:
 
 JOBS: dict[str, Job] = {}
 JOBS_LOCK = threading.Lock()
-EXECUTOR = ThreadPoolExecutor(max_workers=6, thread_name_prefix="spotdl-job")
+EXECUTOR = ThreadPoolExecutor(max_workers=6, thread_name_prefix="larrys-songs-job")
 
 
 def get_job(job_id: str) -> Job | None:
@@ -1267,7 +1391,7 @@ def run_zip_job(job: Job, name: str, tracks: list[dict]) -> None:
                     if key in job.active_keys:
                         job.active_keys.remove(key)
 
-        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="spotdl-zip") as pool:
+        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="larrys-songs-zip") as pool:
             futures = [pool.submit(work, i, tr) for i, tr in enumerate(tracks)]
             for fut in as_completed(futures):
                 index, path, err = fut.result()
@@ -1384,7 +1508,7 @@ def sniff_image_mime(data: bytes) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Larry's Songs-Local/1.0"
+    server_version = "LarrysSongs-Local/1.0"
     protocol_version = "HTTP/1.1"
 
     # ---------- low level helpers ---------- #
@@ -1488,7 +1612,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path in ("/favicon.ico", "/favicon.svg"):
                 self._serve_static("favicon.svg")
             elif path == "/api/health":
-                self._json(200, {"ok": True, "ytdlp": bool(YTDLP_BIN), "ffmpeg": bool(FFMPEG_BIN)})
+                self._json(200, {
+                    "ok": True,
+                    "ytdlp": bool(YTDLP_BIN),
+                    "ffmpeg": bool(FFMPEG_BIN),
+                    "jsRuntime": bool(JS_RUNTIME_ARGS),
+                    "platform": "windows" if IS_WINDOWS else "posix",
+                })
             elif path == "/api/cover":
                 self._handle_cover(query)
             elif path.startswith("/api/jobs/"):
@@ -1613,12 +1743,261 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
-def main() -> int:
+def _configure_stdio() -> None:
+    """Make console output UTF-8 safe (Windows consoles often default to cp1252)."""
+    for stream_name in ("stdout", "stderr"):
+        stream = getattr(sys, stream_name, None)
+        if stream is None:
+            try:
+                setattr(sys, stream_name, open(os.devnull, "w", encoding="utf-8"))
+            except OSError:
+                pass
+            continue
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+def _missing_tools() -> list[str]:
     missing = []
     if not YTDLP_BIN:
         missing.append("yt-dlp")
     if not FFMPEG_BIN:
         missing.append("ffmpeg")
+    return missing
+
+
+def _prepare_dirs() -> None:
+    for directory in (TRACK_CACHE, JOBS_DIR, TMP_DIR, TRACK_META_DIR):
+        directory.mkdir(parents=True, exist_ok=True)
+    cleanup_old_jobs()
+
+
+def _local_url(host: str, port: int) -> str:
+    if host in ("", "0.0.0.0", "::"):
+        host = "127.0.0.1"
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    return f"http://{host}:{port}"
+
+
+def _is_larrys_songs_running(port: int) -> bool:
+    """Return True when a Larry's Songs server already answers on this local port."""
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=0.75)
+        conn.request("GET", "/api/health")
+        resp = conn.getresponse()
+        body = resp.read(4096)
+        conn.close()
+        if resp.status != 200:
+            return False
+        data = json.loads(body.decode("utf-8", "replace"))
+        return bool(isinstance(data, dict) and data.get("ok"))
+    except Exception:
+        return False
+
+
+def _is_addr_in_use(exc: OSError) -> bool:
+    winerror = getattr(exc, "winerror", None)
+    if winerror == 10048:  # WSAEADDRINUSE
+        return True
+    return getattr(exc, "errno", None) in (errno.EADDRINUSE, 48, 98, 10048)
+
+
+def _bind_server(preferred_port: int, host: str = HOST) -> tuple[Server, int]:
+    """Bind the preferred port, or the next free loopback port if it is taken."""
+    last_error: OSError | None = None
+    for port in range(preferred_port, min(65535, preferred_port + 20) + 1):
+        try:
+            return Server((host, port), Handler), port
+        except OSError as exc:
+            if not _is_addr_in_use(exc):
+                raise
+            last_error = exc
+    raise last_error or OSError("No free local port found.")
+
+
+def _open_browser(url: str) -> None:
+    try:
+        if IS_WINDOWS and hasattr(os, "startfile"):
+            os.startfile(url)  # type: ignore[attr-defined]
+            return
+    except Exception:
+        pass
+    try:
+        webbrowser.open(url, new=2)
+    except Exception:
+        print(f"  Open this URL in your browser: {url}")
+
+
+def _run_self_test() -> int:
+    """Check bundled tools, JS runtime and static files, then exit."""
+    checks: list[tuple[str, list[str]]] = [
+        ("yt-dlp", [YTDLP_BIN, "--version"] if YTDLP_BIN else []),
+        ("ffmpeg", [FFMPEG_BIN, "-version"] if FFMPEG_BIN else []),
+    ]
+    if len(JS_RUNTIME_ARGS) >= 2 and ":" in JS_RUNTIME_ARGS[1]:
+        _kind, runtime_path = JS_RUNTIME_ARGS[1].split(":", 1)
+        checks.append(("js-runtime", [runtime_path, "--version"]))
+    else:
+        checks.append(("js-runtime", []))
+
+    failures: list[str] = []
+    for name, command in checks:
+        if not command or not Path(command[0]).is_file() and not shutil.which(command[0]):
+            print(f"{name}: MISSING")
+            failures.append(name)
+            continue
+        try:
+            proc = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                env=SUBPROC_ENV,
+                creationflags=SUBPROC_FLAGS,
+            )
+            output = (proc.stdout or proc.stderr or "").strip().splitlines()
+            first_line = output[0][:120] if output else ""
+            if proc.returncode == 0:
+                print(f"{name}: OK - {first_line} [{command[0]}]")
+            else:
+                print(f"{name}: FAIL (exit {proc.returncode}) - {first_line} [{command[0]}]")
+                failures.append(name)
+        except Exception as exc:
+            print(f"{name}: FAIL - {exc} [{command[0]}]")
+            failures.append(name)
+
+    static_ok = (STATIC_DIR / "index.html").is_file() and (STATIC_DIR / "style.css").is_file()
+    print(f"static: {'OK' if static_ok else 'MISSING'} [{STATIC_DIR}]")
+    if not static_ok:
+        failures.append("static")
+    print(f"cache: {CACHE_ROOT}")
+    print(f"platform: {'windows' if IS_WINDOWS else 'posix'}")
+    print("self-test:", "PASS" if not failures else "FAIL (" + ", ".join(failures) + ")")
+    return 0 if not failures else 1
+
+
+def _pause_on_error() -> None:
+    """Keep a double-clicked Windows console open long enough to read an error."""
+    if os.environ.get("CI"):
+        return
+    try:
+        if sys.stdin and sys.stdin.isatty():
+            input("Press Enter to close...")
+    except Exception:
+        pass
+
+
+def run_desktop(argv: list[str] | None = None) -> int:
+    """Friendly launcher for the portable Windows EXE (also works everywhere)."""
+    _configure_stdio()
+    parser = argparse.ArgumentParser(
+        prog="LarrysSongs",
+        description="Larry's Songs desktop launcher — starts the local server and opens your browser.",
+    )
+    parser.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
+    parser.add_argument("--port", type=int, default=None, help="preferred local port (default 8765)")
+    parser.add_argument("--host", default=None, help="interface to bind (default 127.0.0.1)")
+    parser.add_argument("--version", action="store_true", help="print the version and exit")
+    parser.add_argument("--self-test", action="store_true", help="check bundled tools and exit")
+    args, _unknown = parser.parse_known_args(argv)
+    if args.version:
+        print("Larry's Songs 1.0")
+        return 0
+    if args.self_test:
+        return _run_self_test()
+
+    host = args.host or HOST
+    preferred_port = args.port if args.port is not None else PORT
+    if preferred_port < 1 or preferred_port > 65535:
+        print("Invalid port number.", file=sys.stderr)
+        return 2
+    no_browser = args.no_browser or os.environ.get("LARRYS_SONGS_NO_BROWSER", "").strip() not in ("", "0", "false", "False")
+
+    if IS_WINDOWS:
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleTitleW("LarrysSongs")
+        except Exception:
+            pass
+
+    # Reuse an existing Larry's Songs instance instead of starting a duplicate.
+    if _is_larrys_songs_running(preferred_port):
+        existing_url = f"http://127.0.0.1:{preferred_port}"
+        print(f"Larry's Songs is already running at {existing_url}")
+        if not no_browser:
+            _open_browser(existing_url)
+        return 0
+
+    missing = _missing_tools()
+    if missing:
+        print(f"Missing required program(s): {', '.join(missing)}", file=sys.stderr)
+        if IS_WINDOWS:
+            print("This EXE is meant to be portable and self-contained; please re-download it.", file=sys.stderr)
+        else:
+            print("Install them first (e.g. sudo pacman -S yt-dlp ffmpeg).", file=sys.stderr)
+        _pause_on_error()
+        return 1
+    if not (STATIC_DIR / "index.html").is_file():
+        print(f"Static files not found in {STATIC_DIR}", file=sys.stderr)
+        _pause_on_error()
+        return 1
+
+    _prepare_dirs()
+    try:
+        httpd, actual_port = _bind_server(preferred_port, host)
+    except OSError as exc:
+        print(f"Could not listen on {host}:{preferred_port}: {exc}", file=sys.stderr)
+        _pause_on_error()
+        return 1
+
+    url = _local_url(host, actual_port)
+    print()
+    print("  Larry's Songs 1.0" if IS_WINDOWS else "  Larry's Songs is running")
+    print(f"  -> {url}")
+    print(f"  cache: {CACHE_ROOT}")
+    if no_browser:
+        print("  Browser auto-open is off; open the URL above manually.")
+    else:
+        print("  Opening your browser...")
+    print("  Keep this window open while you use Larry's Songs; close it to quit.")
+    print("  Press Ctrl+C to stop.")
+    print(flush=True)
+
+    server_thread = threading.Thread(
+        target=httpd.serve_forever, name="larrys-songs-http", daemon=True
+    )
+    server_thread.start()
+
+    if not no_browser:
+        def _open_later() -> None:
+            time.sleep(0.25)
+            _open_browser(url)
+
+        threading.Thread(target=_open_later, name="larrys-songs-browser", daemon=True).start()
+
+    try:
+        while server_thread.is_alive():
+            server_thread.join(0.5)
+    except KeyboardInterrupt:
+        print("\nStopping Larry's Songs...")
+    finally:
+        try:
+            httpd.shutdown()
+        except Exception:
+            pass
+        httpd.server_close()
+        EXECUTOR.shutdown(wait=False, cancel_futures=True)
+    return 0
+
+
+def main() -> int:
+    _configure_stdio()
+    missing = _missing_tools()
     if missing:
         print(f"Missing required program(s): {', '.join(missing)}", file=sys.stderr)
         print("Install them first (e.g. sudo pacman -S yt-dlp ffmpeg).", file=sys.stderr)
@@ -1627,9 +2006,7 @@ def main() -> int:
         print(f"Static files not found in {STATIC_DIR}", file=sys.stderr)
         return 1
 
-    for directory in (TRACK_CACHE, JOBS_DIR, TMP_DIR, TRACK_META_DIR):
-        directory.mkdir(parents=True, exist_ok=True)
-    cleanup_old_jobs()
+    _prepare_dirs()
 
     try:
         httpd = Server((HOST, PORT), Handler)
@@ -1655,4 +2032,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_desktop())

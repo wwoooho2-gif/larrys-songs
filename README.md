@@ -16,7 +16,17 @@ and `ffmpeg` binaries.
 > **Personal use only.** Use Larry's Songs for personal archiving and content you have the right
 > to download. Respect copyright law and the terms of service of Spotify and YouTube.
 
+[![Download LarrysSongs.exe for Windows](https://img.shields.io/badge/Download-Windows%20EXE-0078d4?logo=windows)](https://github.com/wwoooho2-gif/larrys-songs/releases/tag/latest-windows-exe)
 [![Open in GitHub Codespaces](https://img.shields.io/badge/Open%20in%20GitHub%20Codespaces-181717?logo=github)](https://github.com/codespaces/new?hide_repo_select=true&ref=main&repo=wwoooho2-gif/larrys-songs)
+
+---
+
+## 🪟 Windows: one-file EXE (no setup)
+
+Download **[LarrysSongs.exe](https://github.com/wwoooho2-gif/larrys-songs/releases/tag/latest-windows-exe)**
+and double-click it — it bundles `yt-dlp`, `FFmpeg`, `Node.js` and the UI, starts the local server
+and opens your browser. Nothing to install. See **[WINDOWS_SETUP.md](WINDOWS_SETUP.md)** for the
+full step-by-step guide and alternative Python/npm methods.
 
 ---
 

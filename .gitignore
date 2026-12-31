@@ -4,6 +4,8 @@ __pycache__/
 
 # Local caches, logs, and downloaded media (never commit these)
 .cache/
+build/
+dist/
 *.log
 *.mp3
 *.zip

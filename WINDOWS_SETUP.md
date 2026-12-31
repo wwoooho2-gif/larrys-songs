@@ -4,7 +4,30 @@ This guide is for Windows users who want to run **Larry's Songs** locally on the
 
 ---
 
-## Prerequisites (What you need on Windows)
+## Option A: One-file EXE (easiest — nothing to install)
+
+You don't need Python, FFmpeg, yt-dlp, or Node.js installed.
+
+1. Download **`LarrysSongs.exe`** from the
+   [latest Windows EXE release](https://github.com/wwoooho2-gif/larrys-songs/releases/tag/latest-windows-exe)
+   (or from the `LarrysSongs-Windows-x64` artifact of the latest
+   [Build Windows EXE](https://github.com/wwoooho2-gif/larrys-songs/actions/workflows/build-exe.yml) run).
+2. Save it anywhere (e.g. your Desktop) and **double-click `LarrysSongs.exe`**.
+3. It starts the local server and opens <http://127.0.0.1:8765> in your browser automatically.
+4. Keep the black console window open while you use it; close it to stop the server.
+
+Everything (`yt-dlp`, `ffmpeg`, `node.exe`, and the web UI) is bundled inside the single
+EXE. Downloads go to your browser's **Downloads** folder and cache goes to
+`%LOCALAPPDATA%\LarrysSongs`.
+
+> If Windows SmartScreen warns about an unsigned app, choose **More info → Run anyway**
+> (the EXE is built by the public GitHub Actions workflow in this repo).
+
+---
+
+## Option B: Run from source with Python
+
+### Prerequisites (What you need on Windows)
 
 Larry's Songs runs as a local Python web server that uses `yt-dlp` and `ffmpeg` to download and tag audio. You will need:
 
@@ -70,7 +93,7 @@ python -m pip install --upgrade pip yt-dlp
    ```text
      Larry's Songs is running
      -> http://127.0.0.1:8765
-     cache: C:\Users\YourName\.cache\larrys-songs
+     cache: C:\Users\YourName\AppData\Local\LarrysSongs
      Press Ctrl+C to stop.
    ```
 4. **Open your web browser** (Chrome, Edge, Firefox) and go to:
@@ -114,6 +137,8 @@ So you don't have to type commands every time:
 ---
 
 ## Option C: Run with npm (if you have Node.js installed)
+
+Alternative to Option B; still requires Python 3, yt-dlp and FFmpeg.
 
 1. Install **Node.js LTS** from [nodejs.org](https://nodejs.org/), plus Python 3, yt-dlp and FFmpeg (Steps 1 & 3 above).
 2. Clone or download the repo as in Step 2, then open PowerShell in the `larrys-songs` folder.

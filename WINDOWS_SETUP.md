@@ -8,8 +8,8 @@ This guide is for Windows users who want to run **Larry's Songs** locally on the
 
 You don't need Python, FFmpeg, yt-dlp, or Node.js installed.
 
-1. Download **`LarrysSongs.exe`** from the
-   [latest Windows EXE release](https://github.com/wwoooho2-gif/larrys-songs/releases/tag/latest-windows-exe)
+1. Download **`LarrysSongs.exe`** directly from the
+   [latest Windows EXE release](https://github.com/wwoooho2-gif/larrys-songs/releases/download/latest-windows-exe/LarrysSongs.exe)
    (or from the `LarrysSongs-Windows-x64` artifact of the latest
    [Build Windows EXE](https://github.com/wwoooho2-gif/larrys-songs/actions/workflows/build-exe.yml) run).
 2. Save it anywhere (e.g. your Desktop) and **double-click `LarrysSongs.exe`**.

@@ -119,11 +119,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $ErrorActionPreference = "Stop"
           $hash = (Get-FileHash "dist/LarrysSongs.exe" -Algorithm SHA256).Hash.ToLower()
           $notes = "Self-contained Windows x64 EXE for Larry's Songs. Double-click LarrysSongs.exe to start — yt-dlp, FFmpeg and Node.js are included.`n`nSHA256: $hash"
-          try {
-            gh release view latest-windows-exe | Out-Null
-          } catch {
+          gh release view latest-windows-exe 2>$null
+          if ($LASTEXITCODE -ne 0) {
             gh release create latest-windows-exe --title "Larry's Songs for Windows (EXE)" --notes $notes --target $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw "Failed to create release" }
           }
           gh release upload latest-windows-exe dist/LarrysSongs.exe --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Failed to upload EXE to release" }

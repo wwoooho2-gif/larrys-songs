@@ -23,7 +23,8 @@ and `ffmpeg` binaries.
 
 ## 🪟 Windows: one-file EXE (no setup)
 
-Download **[LarrysSongs.exe](https://github.com/wwoooho2-gif/larrys-songs/releases/tag/latest-windows-exe)**
+Download **[LarrysSongs.exe](https://github.com/wwoooho2-gif/larrys-songs/releases/download/latest-windows-exe/LarrysSongs.exe)**
+([release page](https://github.com/wwoooho2-gif/larrys-songs/releases/tag/latest-windows-exe))
 and double-click it — it bundles `yt-dlp`, `FFmpeg`, `Node.js` and the UI, starts the local server
 and opens your browser. Nothing to install. See **[WINDOWS_SETUP.md](WINDOWS_SETUP.md)** for the
 full step-by-step guide and alternative Python/npm methods.

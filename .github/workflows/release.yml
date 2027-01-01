@@ -1,0 +1,278 @@
+name: Build and Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "server.py"
+      - "static/**"
+      - "build_exe.py"
+      - "build_linux.py"
+      - "launch.sh"
+      - "run.sh"
+      - "assets/**"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (for example v1.0.2). Leave empty to auto-bump the patch version."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build LarrysSongs.exe
+        run: python build_exe.py --clean
+
+      - name: Self-test bundled tools inside the EXE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = (Resolve-Path "dist/LarrysSongs.exe").Path
+          & $exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw "LarrysSongs.exe --self-test failed (exit $LASTEXITCODE)" }
+
+      - name: Smoke test the EXE over HTTP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = (Resolve-Path "dist/LarrysSongs.exe").Path
+          $stdout = Join-Path $env:RUNNER_TEMP "larryssongs-stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "larryssongs-stderr.log"
+          $p = Start-Process -FilePath $exe -ArgumentList "--no-browser", "--port", "8876" -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $health = $null
+            for ($i = 0; $i -lt 90; $i++) {
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:8876/api/health" -TimeoutSec 2
+                if ($health.ok) { break }
+              } catch {}
+              Start-Sleep -Milliseconds 500
+            }
+            if (-not $health -or -not $health.ok) {
+              Write-Host "--- stdout ---"
+              if (Test-Path $stdout) { Get-Content $stdout }
+              Write-Host "--- stderr ---"
+              if (Test-Path $stderr) { Get-Content $stderr }
+              throw "LarrysSongs did not become healthy on 127.0.0.1:8876"
+            }
+            Write-Host "Health: $($health | ConvertTo-Json -Compress)"
+            if (-not $health.ytdlp -or -not $health.ffmpeg -or -not $health.jsRuntime -or $health.platform -ne "windows") {
+              throw "Bundled tools missing or wrong platform: $($health | ConvertTo-Json -Compress)"
+            }
+
+            $index = Invoke-WebRequest -Uri "http://127.0.0.1:8876/" -UseBasicParsing
+            if ($index.StatusCode -ne 200 -or $index.Content -notmatch "Larry's") { throw "Index page failed" }
+            $favicon = Invoke-WebRequest -Uri "http://127.0.0.1:8876/favicon.svg" -UseBasicParsing
+            if ($favicon.StatusCode -ne 200) { throw "Favicon failed" }
+
+            $body = @{ url = "https://open.spotify.com/playlist/37i9dQZF1DWSqmBTGDYngZ" } | ConvertTo-Json -Compress
+            $first = Invoke-RestMethod -Uri "http://127.0.0.1:8876/api/resolve" -Method Post -ContentType "application/json" -Body $body -TimeoutSec 45
+            Write-Host "Resolved: $($first.name) - $($first.totalTracks) tracks / $($first.totalPages) pages"
+            if ($first.totalTracks -ne 200 -or $first.totalPages -ne 2 -or $first.tracks.Count -ne 100) {
+              throw "Playlist page 1 mismatch: total=$($first.totalTracks) pages=$($first.totalPages) rows=$($first.tracks.Count)"
+            }
+
+            $page2Body = @{ id = "37i9dQZF1DWSqmBTGDYngZ"; page = 2 } | ConvertTo-Json -Compress
+            $second = Invoke-RestMethod -Uri "http://127.0.0.1:8876/api/playlist-page" -Method Post -ContentType "application/json" -Body $page2Body -TimeoutSec 60
+            Write-Host "Page 2: $($second.tracks[0].trackNumber)..$($second.tracks[99].trackNumber)"
+            if ($second.page -ne 2 -or $second.tracks.Count -ne 100 -or $second.tracks[0].trackNumber -ne 101) {
+              throw "Playlist page 2 mismatch"
+            }
+            Write-Host "Smoke test passed."
+          } finally {
+            if ($p -and -not $p.HasExited) { & taskkill.exe /PID $p.Id /T /F | Out-Null }
+            Get-Process -Name LarrysSongs -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LarrysSongs-Windows-x64
+          path: dist/LarrysSongs.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  build-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Linux tarball
+        run: python3 build_linux.py --clean
+
+      - name: Self-test bundled Linux tools
+        run: python3 dist/LarrysSongs-linux-x64/server.py --self-test
+
+      - name: Smoke test Linux package over HTTP
+        run: |
+          set -euo pipefail
+          port=8877
+          LARRYS_SONGS_CACHE="$RUNNER_TEMP/larrys-linux-cache" python3 dist/LarrysSongs-linux-x64/server.py --no-browser --port "$port" >"$RUNNER_TEMP/larrys-linux.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          health=""
+          for _ in $(seq 1 90); do
+            if health=$(curl -fsS --max-time 2 "http://127.0.0.1:$port/api/health" 2>/dev/null); then
+              break
+            fi
+            sleep 0.5
+          done
+          if [ -z "$health" ]; then
+            cat "$RUNNER_TEMP/larrys-linux.log"
+            throw_msg="LarrysSongs Linux package did not become healthy on 127.0.0.1:$port"
+            echo "$throw_msg" >&2
+            exit 1
+          fi
+          echo "Health: $health"
+          python3 - "$port" <<'PY'
+          import json
+          import sys
+          import urllib.request
+
+          port = sys.argv[1]
+          base = f"http://127.0.0.1:{port}"
+          health = json.load(urllib.request.urlopen(base + "/api/health", timeout=5))
+          assert health.get("ok") and health.get("ytdlp") and health.get("ffmpeg") and health.get("jsRuntime") and health.get("platform") == "posix", health
+
+          index = urllib.request.urlopen(base + "/", timeout=5).read().decode("utf-8", "replace")
+          assert "Larry's" in index, "index page missing title"
+          favicon = urllib.request.urlopen(base + "/favicon.svg", timeout=5)
+          assert favicon.status == 200, "favicon failed"
+
+          body = json.dumps({"url": "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"}).encode()
+          req = urllib.request.Request(base + "/api/resolve", data=body, headers={"Content-Type": "application/json"}, method="POST")
+          resolved = json.load(urllib.request.urlopen(req, timeout=45))
+          assert resolved.get("type") == "track" and resolved.get("tracks"), resolved
+          assert resolved["tracks"][0]["title"] == "Never Gonna Give You Up", resolved
+          print("Linux smoke test passed.")
+          PY
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LarrysSongs-Linux-x64
+          path: dist/LarrysSongs-linux-x64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: LarrysSongs-Windows-x64
+          path: release-assets
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: LarrysSongs-Linux-x64
+          path: release-assets
+
+      - name: Determine version and release notes
+        id: meta
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force
+          latest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1 || true)
+          if [ -n "$INPUT_VERSION" ]; then
+            version="$INPUT_VERSION"
+            case "$version" in
+              v*) ;;
+              *) version="v$version" ;;
+            esac
+          elif [ -z "$latest" ]; then
+            version="v1.0.1"
+          else
+            core="${latest#v}"
+            IFS=. read -r major minor patch <<< "$core"
+            version="v${major}.${minor}.$((patch + 1))"
+          fi
+          if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+            echo "Tag $version already exists" >&2
+            exit 1
+          fi
+          prior=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -vx "$version" | head -n1 || true)
+          {
+            echo "Automated release for bug fixes and improvements on \`main\`."
+            echo
+            echo "### Downloads"
+            echo
+            echo "- **Windows x64 (one-file EXE):** [LarrysSongs.exe](https://github.com/${{ github.repository }}/releases/latest/download/LarrysSongs.exe)"
+            echo "- **Linux x64 (portable tarball):** [LarrysSongs-linux-x64.tar.gz](https://github.com/${{ github.repository }}/releases/latest/download/LarrysSongs-linux-x64.tar.gz)"
+            echo "- **Checksums:** [SHA256SUMS.txt](https://github.com/${{ github.repository }}/releases/latest/download/SHA256SUMS.txt)"
+            echo
+            echo "### Changes"
+            echo
+            if [ -n "$prior" ]; then
+              git log --no-merges --pretty='- %s (%h)' "$prior..HEAD"
+            else
+              git log --no-merges -n 20 --pretty='- %s (%h)'
+            fi
+            echo
+            echo "### Linux quick start"
+            echo
+            echo '```bash'
+            echo 'tar -xzf LarrysSongs-linux-x64.tar.gz'
+            echo 'cd LarrysSongs-linux-x64'
+            echo './larrys-songs'
+            echo '```'
+            echo
+            echo "The Linux package bundles yt-dlp, FFmpeg and Node.js; it only needs Python 3 (preinstalled on most desktop distributions)."
+          } > release-notes.md
+          (cd release-assets && sha256sum LarrysSongs.exe LarrysSongs-linux-x64.tar.gz > SHA256SUMS.txt)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          cat release-notes.md
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "$VERSION" \
+            release-assets/LarrysSongs.exe \
+            release-assets/LarrysSongs-linux-x64.tar.gz \
+            release-assets/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" \
+            --title "Larry's Songs $VERSION" \
+            --notes-file release-notes.md \
+            --latest

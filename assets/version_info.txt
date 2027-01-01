@@ -1,7 +1,7 @@
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 0, 0, 0),
-    prodvers=(1, 0, 0, 0),
+    filevers=(1, 0, 1, 0),
+    prodvers=(1, 0, 1, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -17,12 +17,12 @@ VSVersionInfo(
           [
             StringStruct('CompanyName', "Larry's Songs"),
             StringStruct('FileDescription', "Larry's Songs - Spotify to MP3 downloader (local)"),
-            StringStruct('FileVersion', '1.0.0.0'),
+            StringStruct('FileVersion', '1.0.1.0'),
             StringStruct('InternalName', 'LarrysSongs'),
             StringStruct('LegalCopyright', 'Personal use only. Original UI artwork.'),
             StringStruct('OriginalFilename', 'LarrysSongs.exe'),
             StringStruct('ProductName', "Larry's Songs"),
-            StringStruct('ProductVersion', '1.0.0')
+            StringStruct('ProductVersion', '1.0.1')
           ]
         )
       ]

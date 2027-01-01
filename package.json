@@ -1,6 +1,6 @@
 {
   "name": "larrys-songs",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A self-hosted Spotify to MP3 downloader with a clean UI, dark mode, and playlist pagination.",
   "bin": {
     "larrys-songs": "./bin/larrys-songs.js"

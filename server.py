@@ -836,30 +836,33 @@ def _find_js_runtime() -> tuple[str, list[str]]:
     friend's PC does not need anything pre-installed.
     """
     candidates: list[tuple[str, str]] = []
-    if IS_WINDOWS or IS_FROZEN:
-        for base in (BUNDLE_DIR, EXE_DIR):
-            for kind, filename in (("node", "node.exe"), ("deno", "deno.exe")):
-                candidate = base / filename
+    exe_suffix = ".exe" if IS_WINDOWS else ""
+    # Bundled runtimes first: portable Windows EXE / Linux tarball place node
+    # (or deno) next to the app or in its bin/ folder.
+    for base in (BUNDLE_DIR, EXE_DIR):
+        for directory in (base, base / "bin"):
+            for kind in ("node", "deno"):
+                candidate = directory / f"{kind}{exe_suffix}"
                 if candidate.is_file():
                     candidates.append((kind, str(candidate)))
+    if IS_WINDOWS:
         for kind, names in (("node", ("node.exe", "node")), ("deno", ("deno.exe", "deno"))):
             for name in names:
                 found = shutil.which(name)
                 if found:
                     candidates.append((kind, found))
                     break
-        if IS_WINDOWS:
-            for env_key in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
-                root = os.environ.get(env_key)
-                if not root:
-                    continue
-                for kind, parts in (
-                    ("node", ("nodejs", "node.exe")),
-                    ("deno", ("Deno", "deno.exe")),
-                ):
-                    candidate = Path(root).joinpath(*parts)
-                    if candidate.is_file():
-                        candidates.append((kind, str(candidate)))
+        for env_key in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+            root = os.environ.get(env_key)
+            if not root:
+                continue
+            for kind, parts in (
+                ("node", ("nodejs", "node.exe")),
+                ("deno", ("Deno", "deno.exe")),
+            ):
+                candidate = Path(root).joinpath(*parts)
+                if candidate.is_file():
+                    candidates.append((kind, str(candidate)))
     else:
         node = shutil.which("node")
         if not node:

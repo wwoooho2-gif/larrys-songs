@@ -16,18 +16,38 @@ and `ffmpeg` binaries.
 > **Personal use only.** Use Larry's Songs for personal archiving and content you have the right
 > to download. Respect copyright law and the terms of service of Spotify and YouTube.
 
-[![Download LarrysSongs.exe for Windows](https://img.shields.io/badge/Download-Windows%20EXE-0078d4?logo=windows)](https://github.com/wwoooho2-gif/larrys-songs/releases/tag/latest-windows-exe)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%20EXE-0078d4?logo=windows)](https://github.com/wwoooho2-gif/larrys-songs/releases/latest/download/LarrysSongs.exe)
+[![Download for Linux](https://img.shields.io/badge/Download-Linux%20x64-fcc624?logo=linux&logoColor=black)](https://github.com/wwoooho2-gif/larrys-songs/releases/latest/download/LarrysSongs-linux-x64.tar.gz)
+[![Latest release](https://img.shields.io/github/v/release/wwoooho2-gif/larrys-songs)](https://github.com/wwoooho2-gif/larrys-songs/releases/latest)
 [![Open in GitHub Codespaces](https://img.shields.io/badge/Open%20in%20GitHub%20Codespaces-181717?logo=github)](https://github.com/codespaces/new?hide_repo_select=true&ref=main&repo=wwoooho2-gif/larrys-songs)
+
+Every bug fix or improvement pushed to `main` automatically builds **Windows** and **Linux**
+packages and publishes a new versioned GitHub release.
 
 ---
 
 ## 🪟 Windows: one-file EXE (no setup)
 
-Download **[LarrysSongs.exe](https://github.com/wwoooho2-gif/larrys-songs/releases/download/latest-windows-exe/LarrysSongs.exe)**
-([release page](https://github.com/wwoooho2-gif/larrys-songs/releases/tag/latest-windows-exe))
+Download **[LarrysSongs.exe](https://github.com/wwoooho2-gif/larrys-songs/releases/latest/download/LarrysSongs.exe)**
+([release page](https://github.com/wwoooho2-gif/larrys-songs/releases/latest))
 and double-click it — it bundles `yt-dlp`, `FFmpeg`, `Node.js` and the UI, starts the local server
 and opens your browser. Nothing to install. See **[WINDOWS_SETUP.md](WINDOWS_SETUP.md)** for the
 full step-by-step guide and alternative Python/npm methods.
+
+## 🐧 Linux: portable tarball (bundled tools)
+
+Download **[LarrysSongs-linux-x64.tar.gz](https://github.com/wwoooho2-gif/larrys-songs/releases/latest/download/LarrysSongs-linux-x64.tar.gz)**
+([release page](https://github.com/wwoooho2-gif/larrys-songs/releases/latest)), then extract and run:
+
+```bash
+tar -xzf LarrysSongs-linux-x64.tar.gz
+cd LarrysSongs-linux-x64
+./larrys-songs
+```
+
+The tarball bundles `yt-dlp`, `FFmpeg`, `Node.js` and the UI; it only needs Python 3, which is
+preinstalled on most desktop Linux distributions. Add `--no-browser --port 8765` for headless
+mode, or `--self-test` to verify the bundled tools.
 
 ---
 

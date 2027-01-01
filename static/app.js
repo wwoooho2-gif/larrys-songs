@@ -2,9 +2,6 @@
 (() => {
   "use strict";
 
-  // ------------------------------------------------------------------ //
-  // Helpers
-  // ------------------------------------------------------------------ //
 
   const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -14,7 +11,7 @@
       if (value === null || value === undefined || value === false) continue;
       if (key === "class") node.className = value;
       else if (key === "text") node.textContent = value;
-      else if (key === "html") node.innerHTML = value; // trusted static SVG icons only
+      else if (key === "html") node.innerHTML = value;
       else if (key === "dataset") Object.assign(node.dataset, value);
       else if (key.startsWith("on") && typeof value === "function") {
         node.addEventListener(key.slice(2).toLowerCase(), value);
@@ -61,9 +58,6 @@
     );
   }
 
-  // ------------------------------------------------------------------ //
-  // Icons + placeholder art
-  // ------------------------------------------------------------------ //
 
   const svgPlay =
     '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
@@ -108,9 +102,6 @@
     img.src = PLACEHOLDER_COVER;
   }
 
-  // ------------------------------------------------------------------ //
-  // DOM references
-  // ------------------------------------------------------------------ //
 
   const form = $("#search-form");
   const input = $("#url-input");
@@ -148,9 +139,6 @@
   const playerProgressBar = $("#player-progress-bar");
   const playerProgressFill = $("#player-progress-fill");
 
-  // ------------------------------------------------------------------ //
-  // State
-  // ------------------------------------------------------------------ //
 
   const state = {
     entity: null,
@@ -166,9 +154,6 @@
     pageBusy: false,
   };
 
-  // ------------------------------------------------------------------ //
-  // Light / dark theme
-  // ------------------------------------------------------------------ //
 
   function savedTheme() {
     try {
@@ -228,9 +213,6 @@
     });
   }
 
-  // ------------------------------------------------------------------ //
-  // Toast
-  // ------------------------------------------------------------------ //
 
   function toast(message, type = "info") {
     const icons = { success: svgCheckCircle, error: svgAlert, info: svgInfo };
@@ -246,9 +228,6 @@
     state.toastTimer = setTimeout(() => toastEl.classList.add("hidden"), duration);
   }
 
-  // ------------------------------------------------------------------ //
-  // API helpers
-  // ------------------------------------------------------------------ //
 
   async function api(path, body) {
     let resp;
@@ -308,9 +287,6 @@
     setTimeout(() => a.remove(), 1500);
   }
 
-  // ------------------------------------------------------------------ //
-  // Input / resolve
-  // ------------------------------------------------------------------ //
 
   function syncClearButton() {
     clearBtn.classList.toggle("hidden", !input.value);
@@ -412,9 +388,6 @@
     });
   });
 
-  // ------------------------------------------------------------------ //
-  // Preview player
-  // ------------------------------------------------------------------ //
 
   function setPlayerButton(playing) {
     playerToggleBtn.innerHTML = playing ? svgPause : svgPlay;
@@ -606,9 +579,6 @@
 
   playerThumb.addEventListener("error", handleImgError);
 
-  // ------------------------------------------------------------------ //
-  // Action progress bar (header)
-  // ------------------------------------------------------------------ //
 
   function showActionProgressFor(els, msg, count, pct, animated, isError = false) {
     if (!els || !els.progress) return;
@@ -626,9 +596,6 @@
     }
   }
 
-  // ------------------------------------------------------------------ //
-  // Individual track downloads
-  // ------------------------------------------------------------------ //
 
   function markRowDone(rec) {
     rec.busy = false;
@@ -699,9 +666,6 @@
     }
   }
 
-  // ------------------------------------------------------------------ //
-  // Single-track result actions
-  // ------------------------------------------------------------------ //
 
   async function startSingle() {
     const entity = state.entity;
@@ -756,9 +720,6 @@
     }
   }
 
-  // ------------------------------------------------------------------ //
-  // ZIP downloads
-  // ------------------------------------------------------------------ //
 
   function updateZipUI(job, entity, els) {
     const total = job.total || entity.tracks.length;
@@ -778,7 +739,7 @@
     const errorByKey = new Map((job.errors || []).map((e) => [String(e.key), e.error]));
 
     for (const rec of state.rows) {
-      if (rec.busy) continue; // an individual download owns this row
+      if (rec.busy) continue;
       if (completed.has(rec.key)) {
         markRowDone(rec);
       } else if (failed.has(rec.key)) {
@@ -883,9 +844,6 @@
     }
   }
 
-  // ------------------------------------------------------------------ //
-  // Cover download
-  // ------------------------------------------------------------------ //
 
   function downloadCover() {
     const entity = state.entity;
@@ -901,9 +859,6 @@
     toast("Cover download started.", "success");
   }
 
-  // ------------------------------------------------------------------ //
-  // Result rendering
-  // ------------------------------------------------------------------ //
 
   function applyFilter(query) {
     const fe = state.filterEls;
@@ -1121,7 +1076,6 @@
       { track: "Track", album: "Album", playlist: "Playlist", artist: "Artist" }[entity.type] ||
       "Collection";
 
-    // Cover
     const coverImg = el("img", {
       class: "result-cover",
       alt: "",
@@ -1133,7 +1087,6 @@
       el("span", { class: "type-badge", text: typeLabel }),
     ]);
 
-    // Meta line
     const bits = [typeLabel];
     if (entity.type === "track") {
       if (tracks.length && tracks[0].durationMs) {
@@ -1155,7 +1108,6 @@
       metaLine.append(el("span", { text: bit }));
     });
 
-    // Action buttons
     const els = {};
     const actionButtons = [];
 
@@ -1217,7 +1169,6 @@
       actionButtons.push(prevBtn);
     }
 
-    // Header progress bar
     const progressMsg = el("span", { class: "action-progress-msg" });
     const progressCount = el("span", { class: "action-progress-count" });
     const progressFill = el("div", { class: "bar-fill" });
@@ -1290,9 +1241,6 @@
     resultSection.classList.remove("hidden");
   }
 
-  // ------------------------------------------------------------------ //
-  // Background sparkles + scroll reveal
-  // ------------------------------------------------------------------ //
 
   function initSparkles() {
     const wrap = $("#bg-sparkles");
@@ -1345,14 +1293,12 @@
     });
   }
 
-  // Initial state
   initTheme();
   syncClearButton();
   setPlayerButton(false);
   initSparkles();
   initReveal();
 
-  // Returning to the page with an old audio element should never auto-play
   window.addEventListener("pageshow", () => {
     if (audio.paused) setPlayerButton(false);
   });

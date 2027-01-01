@@ -26,7 +26,6 @@ const port = process.env.LARRYS_SONGS_PORT || process.env.PORT || '8765';
 const host = process.env.LARRYS_SONGS_HOST || '127.0.0.1';
 const url = `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`;
 
-// Try python3 first (Linux/macOS), then python (Windows / some setups).
 const candidates = process.platform === 'win32' ? ['python', 'python3'] : ['python3', 'python'];
 
 function launch(index) {

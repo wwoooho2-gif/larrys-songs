@@ -960,6 +960,13 @@ BAD_VARIANT_TERMS = (
     "teaser",
     "snippet",
     "preview",
+    "edit",
+    "flip",
+    "bootleg",
+    "reimagined",
+    "rendition",
+    "performed by",
+    "sung by",
 )
 
 
@@ -1066,6 +1073,22 @@ def build_search_queries(track: dict) -> list[str]:
     return out[:5]
 
 
+def _has_disallowed_variant(candidate: dict, track: dict) -> bool:
+    """True when candidate looks like a cover/remix/live/etc. not asked for."""
+    title = _plain_text(track.get("title"))
+    hay = " ".join(
+        [
+            _plain_text(candidate.get("title")),
+            _plain_text(candidate.get("channel")),
+            _plain_text(candidate.get("uploader")),
+        ]
+    )
+    for term in BAD_VARIANT_TERMS:
+        if term in hay and term not in title:
+            return True
+    return False
+
+
 def _variant_penalty(candidate: dict, track: dict) -> float:
     """Penalize common 'wrong version' uploads (covers, sped up, live, etc.).
 
@@ -1083,10 +1106,14 @@ def _variant_penalty(candidate: dict, track: dict) -> float:
     penalty = 0.0
     for term in BAD_VARIANT_TERMS:
         if term in hay and term not in title:
-            penalty += 45.0
+            # Covers/wrong-song variants should be strongly avoided.
+            if term in {"cover", "remix", "sped up", "speed up", "slowed", "nightcore", "live", "instrumental", "karaoke"}:
+                penalty += 80.0
+            else:
+                penalty += 45.0
     # Extra nudge for "cover by" / "x cover" style titles.
     if "cover" in hay and "cover" not in title and (" by " in hay or "cover of" in hay):
-        penalty += 15.0
+        penalty += 40.0
     return penalty
 
 
@@ -1360,13 +1387,26 @@ def get_track_mp3(track: dict, on_stage=None) -> Path:
                 raise TrackError("No matching audio was found on YouTube.")
 
             ranked = rank_candidates(candidates, track)
+
+            # Hard-filter obvious wrong versions (covers/remixes/live/sped up/etc.)
+            # unless the Spotify track itself is that version.
+            clean_ranked = [c for c in ranked if not _has_disallowed_variant(c, track)]
+            pool = clean_ranked
+
+            if not pool:
+                # Don't download a cover/wrong variant just because it's the only hit.
+                raise TrackError(
+                    "Could not find the original version of that track (only covers/remixes/alternate versions were found). "
+                    "Try a different Spotify link or version."
+                )
+
             # Prefer strong matches; avoid obviously wrong "copies"/variants.
-            best_score = score_candidate(ranked[0], track)
+            best_score = score_candidate(pool[0], track)
             min_score = best_score - 35.0
-            attempt_pool = [c for c in ranked if score_candidate(c, track) >= min_score][:4]
-            attempt_pool = [c for c in attempt_pool if score_candidate(c, track) >= 20.0] or ranked[:2]
+            attempt_pool = [c for c in pool if score_candidate(c, track) >= min_score][:6]
+            attempt_pool = [c for c in attempt_pool if score_candidate(c, track) >= 20.0] or pool[:2]
             if not attempt_pool:
-                attempt_pool = ranked[:2]
+                attempt_pool = pool[:2]
 
             last_error: TrackError | None = None
             for cand in attempt_pool:

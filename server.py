@@ -924,14 +924,53 @@ SUBPROC_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if IS_WINDOWS else 0
 NOISE_RE = re.compile(
     r"\b(official\s*(music\s*)?(video|audio)|music\s*video|lyric(s)?(\s*video)?|"
     r"visuali[sz]er|audio|m/v|mv|hd|4k|remaster(ed)?|explicit|clean|"
-    r"color\s*coded|sub\s*espa[nñ]ol|letra|full\s*album|live)\b",
+    r"color\s*coded|sub\s*espa[nñ]ol|letra|full\s*album)\b",
     re.I,
 )
 
+# Variants that are usually the wrong song unless the user asked for them.
+BAD_VARIANT_TERMS = (
+    "cover",
+    "remix",
+    "sped up",
+    "speed up",
+    "slowed",
+    "slow version",
+    "nightcore",
+    "reverb",
+    "8d",
+    "karaoke",
+    "instrumental",
+    "live",
+    "acoustic",
+    "piano version",
+    "tribute",
+    "fan made",
+    "fanmade",
+    "mashup",
+    "bass boosted",
+    "bassboosted",
+    "loop",
+    "parody",
+    "reaction",
+    "ai cover",
+    "ai version",
+    "vocals only",
+    "demo",
+    "teaser",
+    "snippet",
+    "preview",
+)
 
-def norm_text(value: str) -> str:
+
+def _plain_text(value: str) -> str:
     value = unicodedata.normalize("NFKD", str(value or ""))
     value = value.encode("ascii", "ignore").decode("ascii").lower()
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def norm_text(value: str) -> str:
+    value = _plain_text(value)
     value = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", value)
     value = NOISE_RE.sub(" ", value)
     value = re.sub(r"[^a-z0-9]+", " ", value)
@@ -939,6 +978,12 @@ def norm_text(value: str) -> str:
 
 
 def search_youtube(query: str, count: int = 8) -> list[dict]:
+    # Direct URL sources (e.g. YouTube Music search pages) are passed through.
+    # Plain text queries use ytsearchN:.
+    if query.startswith(("http://", "https://", "ytmusic:", "ytsearch:")):
+        source = query
+    else:
+        source = f"ytsearch{count}:{query}"
     cmd = [
         YTDLP_BIN,
         *JS_RUNTIME_ARGS,
@@ -946,7 +991,7 @@ def search_youtube(query: str, count: int = 8) -> list[dict]:
         "--dump-single-json",
         "--no-warnings",
         "--no-color",
-        f"ytsearch{count}:{query}",
+        source,
     ]
     try:
         proc = subprocess.run(
@@ -969,7 +1014,80 @@ def search_youtube(query: str, count: int = 8) -> list[dict]:
     except json.JSONDecodeError:
         raise TrackError("YouTube search returned unreadable data.")
     entries = data.get("entries") or []
-    return [e for e in entries if isinstance(e, dict) and e.get("id")]
+    results: list[dict] = []
+    for e in entries:
+        if not isinstance(e, dict) or not e.get("id"):
+            continue
+        # YouTube Music search pages can include channels/playlists; keep actual videos.
+        if e.get("_type") == "url" and e.get("ie_key") and e.get("ie_key") != "Youtube":
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", str(e.get("id") or "")):
+            continue
+        results.append(e)
+    return results
+
+
+def rank_candidates(candidates: list[dict], track: dict) -> list[dict]:
+    return sorted(candidates, key=lambda c: score_candidate(c, track), reverse=True)
+
+
+def build_search_queries(track: dict) -> list[str]:
+    """Try specific queries first so we prefer the real track over variants."""
+    primary_artist = re.split(r"[,&/]", track.get("artists") or "")[0].strip() or (
+        track.get("artists") or ""
+    ).strip()
+    title = clean_text(track.get("title"), 200)
+    artist = clean_text(track.get("artists"), 200)
+    album = clean_text(track.get("album"), 200)
+    queries: list[str] = []
+    if primary_artist and title:
+        # YouTube Music search tends to surface the exact official song recording.
+        yt_music_q = urllib.parse.quote_plus(f"{primary_artist} {title}")
+        queries.append(f"ytmusic:https://music.youtube.com/search?q={yt_music_q}")
+        queries.append(f'"{primary_artist}" "{title}" official audio')
+        queries.append(f"{primary_artist} - {title} audio")
+        if album and album.lower() not in title.lower():
+            queries.append(f"{primary_artist} - {title} {album}")
+    if artist and title and artist != primary_artist:
+        queries.append(f"{artist} - {title} audio")
+    if title:
+        queries.append(f"{title} {primary_artist}".strip())
+    seen: set[str] = set()
+    out: list[str] = []
+    for q in queries:
+        q = q.strip()
+        if not q:
+            continue
+        key = q.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(q)
+    return out[:5]
+
+
+def _variant_penalty(candidate: dict, track: dict) -> float:
+    """Penalize common 'wrong version' uploads (covers, sped up, live, etc.).
+
+    We only penalize a variant when the Spotify track title doesn't ask for it,
+    so legit tracks like 'Song (Live)' or 'Song - Acoustic' still match.
+    """
+    title = _plain_text(track.get("title"))
+    hay = " ".join(
+        [
+            _plain_text(candidate.get("title")),
+            _plain_text(candidate.get("channel")),
+            _plain_text(candidate.get("uploader")),
+        ]
+    )
+    penalty = 0.0
+    for term in BAD_VARIANT_TERMS:
+        if term in hay and term not in title:
+            penalty += 45.0
+    # Extra nudge for "cover by" / "x cover" style titles.
+    if "cover" in hay and "cover" not in title and (" by " in hay or "cover of" in hay):
+        penalty += 15.0
+    return penalty
 
 
 def score_candidate(candidate: dict, track: dict) -> float:
@@ -1018,6 +1136,9 @@ def score_candidate(candidate: dict, track: dict) -> float:
         score += 8.0
     if channel and channel in artist:
         score += 5.0
+
+    # Penalize obvious wrong-version uploads unless the track itself asks for them.
+    score -= _variant_penalty(candidate, track)
 
     views = candidate.get("view_count") or 0
     try:
@@ -1213,14 +1334,42 @@ def get_track_mp3(track: dict, on_stage=None) -> Path:
         work = TMP_DIR / f"track-{tid}-{uuid.uuid4().hex[:8]}"
         work.mkdir(parents=True, exist_ok=True)
         try:
-            primary_artist = re.split(r"[,&]", track["artists"])[0].strip() or track["artists"]
-            query = f"{primary_artist} - {track['title']}"
             stage("searching", 0.04, "Searching YouTube for the best match…")
-            candidates = search_youtube(query, 8)
+            queries = build_search_queries(track)
+            candidates: list[dict] = []
+            seen_ids: set[str] = set()
+            for query in queries:
+                try:
+                    found = search_youtube(query, 8)
+                except TrackError:
+                    if candidates:
+                        # We already have some candidates; don't fail the whole
+                        # track just because an extra query timed out.
+                        continue
+                    raise
+                for cand in found:
+                    vid = str(cand.get("id") or "")
+                    if not vid or vid in seen_ids:
+                        continue
+                    seen_ids.add(vid)
+                    candidates.append(cand)
+                # Stop early once we have enough candidates to choose from.
+                if len(candidates) >= 12:
+                    break
             if not candidates:
                 raise TrackError("No matching audio was found on YouTube.")
+
             ranked = rank_candidates(candidates, track)
-            for cand in ranked[:2]:
+            # Prefer strong matches; avoid obviously wrong "copies"/variants.
+            best_score = score_candidate(ranked[0], track)
+            min_score = best_score - 35.0
+            attempt_pool = [c for c in ranked if score_candidate(c, track) >= min_score][:4]
+            attempt_pool = [c for c in attempt_pool if score_candidate(c, track) >= 20.0] or ranked[:2]
+            if not attempt_pool:
+                attempt_pool = ranked[:2]
+
+            last_error: TrackError | None = None
+            for cand in attempt_pool:
                 try:
                     stage("downloading", 0.10, "Downloading audio… 0%")
                     download_video(
@@ -1234,6 +1383,7 @@ def get_track_mp3(track: dict, on_stage=None) -> Path:
                     )
                     break
                 except TrackError as exc:
+                    last_error = exc
                     log(f"  candidate {cand.get('id')} failed for {tid}: {exc}")
                     for leftover in work.glob("source.*"):
                         try:
@@ -1241,6 +1391,11 @@ def get_track_mp3(track: dict, on_stage=None) -> Path:
                         except OSError:
                             pass
             else:
+                if last_error:
+                    raise TrackError(
+                        "Could not download a matching YouTube result for that track. "
+                        f"Last error: {last_error}"
+                    )
                 raise TrackError("Could not download audio for that track from YouTube.")
 
             sources = [
